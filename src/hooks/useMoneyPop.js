@@ -88,19 +88,26 @@ export function useMoneyPop() {
 
   const updateDB = async (newDataFields) => {
     const updated = { ...dbData, ...newDataFields };
+    if (updated.expenses) {
+      const seen = new Set();
+      updated.expenses = updated.expenses.filter((x) => !seen.has(String(x.id)) && seen.add(String(x.id)));
+    }
     setDbData(updated);
     localStorage.setItem("moneyPopDB", JSON.stringify(updated));
     
     if (!GAS_URL) return;
     setIsSyncing(true);
     try {
-      await fetch(GAS_URL, {
+      const res = await fetch(GAS_URL, {
         method: 'POST',
         headers: { 'Content-Type': 'text/plain;charset=utf-8' },
         body: JSON.stringify(updated)
       });
+      const result = await res.json();
+      if (!result.success) throw new Error(result.error || 'save failed');
     } catch (e) {
       console.error("Failed to sync to GAS:", e);
+      showToast("⚠️ บันทึกขึ้นเซิร์ฟเวอร์ไม่สำเร็จ ข้อมูลอาจย้อนกลับเมื่อรีเฟรช");
     } finally {
       setIsSyncing(false);
     }

@@ -89,35 +89,25 @@ function loadDatabase() {
     } catch (e) {}
   }
 
-  // 2. Extract 232 expenses from Google Sheets "Expenses" tab
+  // 2. RawData sheet holds the last full save from the app, so it is the source of truth.
+  //    The legacy "Expenses" tab is only a one-time seed when RawData has no data yet;
+  //    otherwise deleted/edited rows would be resurrected from it on every load.
   try {
     const ss = SpreadsheetApp.getActiveSpreadsheet();
     if (ss) {
-      // Force reload all expenses if missing or if cached with 0 amounts
-      const hasZeroAmounts = db.expenses && db.expenses.length > 0 && db.expenses.every(e => !e.totalAmount || e.totalAmount === 0);
-      if (!db.expenses || db.expenses.length === 0 || hasZeroAmounts) {
-        const sheetExpenses = loadExpensesFromSheet(ss);
-        if (sheetExpenses && sheetExpenses.length > 0) {
-          db.expenses = sheetExpenses;
-          Logger.log('Loaded ' + sheetExpenses.length + ' expenses with full amounts from sheet!');
-        }
-      }
-
-      // Check RawData sheet for any extra fields
       const rawData = loadFromRawDataSheet(ss);
       if (rawData) {
-        if (!db.members || db.members.length === 0) db.members = rawData.members || [];
-        if (!db.categories || db.categories.length === 0) db.categories = rawData.categories || [];
-        if (!db.sources || db.sources.length === 0) db.sources = rawData.sources || [];
-        if (!db.savings || !db.savings.currentAmount) db.savings = rawData.savings || db.savings;
-        if ((!db.expenses || db.expenses.length === 0) && rawData.expenses && rawData.expenses.length > 0) {
-          db.expenses = rawData.expenses;
-        }
+        db = Object.assign(db, rawData);
+      } else if (!db.expenses || db.expenses.length === 0) {
+        const sheetExpenses = loadExpensesFromSheet(ss);
+        if (sheetExpenses && sheetExpenses.length > 0) db.expenses = sheetExpenses;
       }
     }
   } catch (err) {
     Logger.log('Spreadsheet load notice: ' + err);
   }
+
+  db.expenses = dedupeById(db.expenses);
 
   // Save light metadata back to ScriptProperties safely (avoid 9KB property overflow)
   try {
@@ -136,8 +126,22 @@ function loadDatabase() {
   return db;
 }
 
+function dedupeById(list) {
+  const seen = {};
+  return (list || []).filter(function(x) {
+    const k = String(x && x.id);
+    if (seen[k]) return false;
+    seen[k] = true;
+    return true;
+  });
+}
+
 function saveDatabase(db) {
+  // Serialize writers (web app, MacroDroid webhook, email scan) so none clobbers another mid-write
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
   try {
+    db.expenses = dedupeById(db.expenses);
     const ss = SpreadsheetApp.getActiveSpreadsheet();
     if (ss) {
       let rawSheet = ss.getSheetByName('RawData');
@@ -154,7 +158,9 @@ function saveDatabase(db) {
         rawSheet.getRange(1, 1, 1, chunks.length).setValues([chunks]);
       }
     }
-  } catch (err) {}
+  } finally {
+    lock.releaseLock();
+  }
 }
 
 /**
