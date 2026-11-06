@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo, useCallback } from 'react';
+import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { GAS_URL } from '../constants/theme';
 import { filterOutExpense, isInstallmentExpense } from '../utils/expenseUtils';
 
@@ -36,6 +36,13 @@ export function useMoneyPop() {
   const [expenseTab, setExpenseTab] = useState('pending');
   const [toast, setToast] = useState('');
 
+  // Local writes bump writeSeq and queue behind saveChain, so a slow GET started before an edit can never
+  // overwrite it and saves reach the server in order.
+  const dbRef = useRef(dbData);
+  const writeSeq = useRef(0);
+  const pendingSaves = useRef(0);
+  const saveChain = useRef(Promise.resolve());
+
   const showToast = useCallback((msg) => {
     setToast(msg);
     setTimeout(() => setToast(''), 3000);
@@ -44,16 +51,20 @@ export function useMoneyPop() {
   const fetchData = useCallback(async (silent = false) => {
     if (!silent) setIsLoading(true);
     if (!GAS_URL) return;
+    if (silent && pendingSaves.current > 0) return;
+    const seq = writeSeq.current;
     try {
       if (!silent) setIsSyncing(true);
       const res = await fetch(`${GAS_URL}?t=${Date.now()}`);
       const data = await res.json();
+      if (seq !== writeSeq.current || pendingSaves.current > 0) return;
       if (data && (
         (data.members && data.members.length > 0) || 
         (data.expenses && data.expenses.length > 0) || 
         (data.categories && data.categories.length > 0)
       )) {
-        setDbData((prev) => ({ ...prev, ...data }));
+        dbRef.current = { ...dbRef.current, ...data };
+        setDbData(dbRef.current);
         localStorage.setItem("moneyPopDB", JSON.stringify(data));
       } else {
         const local = localStorage.getItem("moneyPopDB");
@@ -75,7 +86,7 @@ export function useMoneyPop() {
       }
     } finally {
       if (!silent) setIsLoading(false);
-      setIsSyncing(false);
+      setIsSyncing(pendingSaves.current > 0);
     }
   }, []);
 
@@ -86,31 +97,38 @@ export function useMoneyPop() {
     return () => window.removeEventListener('focus', onFocus);
   }, [fetchData]);
 
-  const updateDB = async (newDataFields) => {
-    const updated = { ...dbData, ...newDataFields };
+  const updateDB = (newDataFields) => {
+    const updated = { ...dbRef.current, ...newDataFields };
     if (updated.expenses) {
       const seen = new Set();
       updated.expenses = updated.expenses.filter((x) => !seen.has(String(x.id)) && seen.add(String(x.id)));
     }
+    dbRef.current = updated;
+    writeSeq.current += 1;
     setDbData(updated);
     localStorage.setItem("moneyPopDB", JSON.stringify(updated));
-    
+
     if (!GAS_URL) return;
+    pendingSaves.current += 1;
     setIsSyncing(true);
-    try {
-      const res = await fetch(GAS_URL, {
-        method: 'POST',
-        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-        body: JSON.stringify(updated)
-      });
-      const result = await res.json();
-      if (!result.success) throw new Error(result.error || 'save failed');
-    } catch (e) {
-      console.error("Failed to sync to GAS:", e);
-      showToast("⚠️ บันทึกขึ้นเซิร์ฟเวอร์ไม่สำเร็จ ข้อมูลอาจย้อนกลับเมื่อรีเฟรช");
-    } finally {
-      setIsSyncing(false);
-    }
+    const body = JSON.stringify(updated);
+    saveChain.current = saveChain.current.then(async () => {
+      try {
+        const res = await fetch(GAS_URL, {
+          method: 'POST',
+          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+          body
+        });
+        const result = await res.json();
+        if (!result.success) throw new Error(result.error || 'save failed');
+      } catch (e) {
+        console.error("Failed to sync to GAS:", e);
+        showToast("⚠️ บันทึกขึ้นเซิร์ฟเวอร์ไม่สำเร็จ ข้อมูลอาจย้อนกลับเมื่อรีเฟรช");
+      } finally {
+        pendingSaves.current -= 1;
+        setIsSyncing(pendingSaves.current > 0);
+      }
+    });
   };
 
   /**
@@ -126,7 +144,7 @@ export function useMoneyPop() {
 
     if (!window.confirm(confirmMsg)) return;
 
-    const newExpenses = filterOutExpense(dbData.expenses, exp);
+    const newExpenses = filterOutExpense(dbRef.current.expenses, exp);
     updateDB({ expenses: newExpenses });
     showToast(`ลบรายการ "${exp.title}" ออกจากฐานข้อมูลเรียบร้อยแล้ว`);
   };
