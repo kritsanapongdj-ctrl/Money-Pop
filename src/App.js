@@ -8,7 +8,6 @@ import BottomNav from './components/navigation/BottomNav';
 import Toast from './components/common/Toast';
 import Dashboard from './components/dashboard/Dashboard';
 import ExpenseList from './components/expenses/ExpenseList';
-import PersonalCreditVault from './components/profile/PersonalCreditVault';
 import ReceiptList from './components/receipts/ReceiptList';
 import Settings from './components/settings/Settings';
 
@@ -162,18 +161,6 @@ export default function App() {
             />
           )}
 
-          {tab === 'vault' && (
-            <PersonalCreditVault 
-              currentUser={currentUser}
-              members={dbData.members}
-              sources={dbData.sources}
-              expenses={dbData.expenses}
-              updateDB={updateDB}
-              showToast={showToast}
-              onOpenUserModal={() => setShowUserModal(true)}
-            />
-          )}
-
           {tab === 'receipts' && (
             <ReceiptList 
               receiptHistory={receiptHistory} 
@@ -188,7 +175,6 @@ export default function App() {
               updateDB={updateDB} 
               onExportData={handleExportData} 
               onImportData={handleImportData} 
-              currentUser={currentUser}
             />
           )}
         </main>

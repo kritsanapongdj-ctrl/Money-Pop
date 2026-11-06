@@ -9,7 +9,6 @@
 
 const SCRIPT_PROP = PropertiesService.getScriptProperties();
 const DB_PROP_KEY = 'moneyPopDB';
-const PROCESSED_LABEL = 'MoneyPop-Processed';
 
 /**
  * ----------------------------------------------------------------------------
@@ -19,17 +18,6 @@ const PROCESSED_LABEL = 'MoneyPop-Processed';
 function doGet(e) {
   e = e || { parameter: {} };
   const action = e.parameter.action;
-
-  // Trigger: Manual Email Scan
-  if (action === 'scanEmail') {
-    const report = scanEmailStatements();
-    return createJsonResponse({ success: true, report: report });
-  }
-
-  // Trigger: MacroDroid Push Notification Webhook
-  if (action === 'syncCredit') {
-    return handleMacroDroidWebhook(e.parameter);
-  }
 
   // Trigger: Debug & Auto-Restore Inspector
   if (action === 'debugRestore') {
@@ -51,12 +39,7 @@ function doPost(e) {
     const rawData = e.postData.contents;
     const payload = JSON.parse(rawData);
 
-    // If payload is a MacroDroid sync request
-    if (payload.action === 'syncCredit') {
-      return handleMacroDroidWebhook(payload);
-    }
-
-    // Default: Full Database Save from React Web App
+    // Full Database Save from React Web App
     saveDatabase(payload);
     return createJsonResponse({ success: true, timestamp: Date.now() });
   } catch (err) {
@@ -137,7 +120,7 @@ function dedupeById(list) {
 }
 
 function saveDatabase(db) {
-  // Serialize writers (web app, MacroDroid webhook, email scan) so none clobbers another mid-write
+  // Serialize writers so concurrent saves cannot clobber each other mid-write
   const lock = LockService.getScriptLock();
   lock.waitLock(20000);
   try {
@@ -296,293 +279,10 @@ function debugRestoreData() {
 
 /**
  * ----------------------------------------------------------------------------
- * 4. Multi-Member Email e-Statement Scanner
+ * 4. Utilities
  * ----------------------------------------------------------------------------
  */
-function scanEmailStatements() {
-  const db = loadDatabase();
-  const label = getOrCreateLabel(PROCESSED_LABEL);
-
-  const query = 'has:attachment filename:pdf (from:ktc.co.th OR from:linebk OR from:uob.co.th OR from:kasikornbank.com OR from:ttbbank.com OR from:cardx.co.th OR from:scb.co.th OR subject:"ใบแจ้งยอด" OR subject:"e-Statement" OR subject:"Statement") -label:' + PROCESSED_LABEL;
-  const threads = GmailApp.search(query, 0, 15);
-  const results = [];
-
-  for (let i = 0; i < threads.length; i++) {
-    const thread = threads[i];
-    const messages = thread.getMessages();
-    const lastMsg = messages[messages.length - 1];
-
-    const subject = lastMsg.getSubject();
-    const from = lastMsg.getFrom();
-    const body = lastMsg.getPlainBody();
-
-    const targetMember = identifyMember(lastMsg, body, db.members);
-    if (!targetMember) {
-      Logger.log('Could not identify member for thread: ' + subject);
-      continue;
-    }
-
-    const bankInfo = identifyBank(from, subject, body);
-    const metrics = extractStatementMetrics(subject, body, lastMsg);
-
-    if (metrics.amount > 0) {
-      updateMemberCreditSource(db, targetMember.id, bankInfo.name, bankInfo.type, metrics);
-      createExpenseBill(db, targetMember.id, bankInfo.name, metrics);
-
-      results.push({
-        member: targetMember.name,
-        bank: bankInfo.name,
-        amount: metrics.amount,
-        dueDate: metrics.dueDate,
-        month: metrics.month
-      });
-
-      thread.addLabel(label);
-    }
-  }
-
-  if (results.length > 0) {
-    saveDatabase(db);
-  }
-
-  return results;
-}
-
-/**
- * Identify family member based on forwarding headers or body
- */
-function identifyMember(msg, body, members) {
-  for (let i = 0; i < members.length; i++) {
-    const m = members[i];
-    if (m.email && m.email.trim()) {
-      const emailList = m.email.split(/[,;\s]+/).filter(Boolean);
-      for (let j = 0; j < emailList.length; j++) {
-        const emailAddr = emailList[j].trim();
-        if (emailAddr) {
-          const emailPattern = new RegExp(emailAddr.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
-          if (emailPattern.test(body)) {
-            return m;
-          }
-        }
-      }
-    }
-  }
-
-  const ownerEmail = Session.getEffectiveUser().getEmail().toLowerCase();
-  const ownerMember = members.find(m => {
-    if (!m.email) return false;
-    const list = m.email.toLowerCase().split(/[,;\s]+/).filter(Boolean);
-    return list.includes(ownerEmail);
-  }) || members[0];
-
-  return ownerMember;
-}
-
-/**
- * Identify bank from sender or subject
- */
-function identifyBank(from, subject, body) {
-  const combined = (from + ' ' + subject + ' ' + body).toLowerCase();
-  if (combined.includes('line bk') || combined.includes('linebk')) {
-    return { name: 'LineBK', type: 'credit_line' };
-  }
-  if (combined.includes('ktc')) {
-    return { name: 'บัตรเครดิต KTC', type: 'credit_card' };
-  }
-  if (combined.includes('uob') || combined.includes('tmrw')) {
-    return { name: 'บัตรเครดิต UOB', type: 'credit_card' };
-  }
-  if (combined.includes('ttb') || combined.includes('tmb')) {
-    return { name: 'บัตรเครดิต TTB', type: 'credit_card' };
-  }
-  if (combined.includes('cardx') || combined.includes('scb')) {
-    return { name: 'บัตรเครดิต CardX/SCB', type: 'credit_card' };
-  }
-  if (combined.includes('shopee') || combined.includes('spaylater')) {
-    return { name: 'SPayLater', type: 'credit_line' };
-  }
-  return { name: 'บัตรเครดิต/สินเชื่อ', type: 'credit_card' };
-}
-
-/**
- * Extract Amount, Total Limit, Available Limit & Due Date
- */
-function extractStatementMetrics(subject, body, msg) {
-  const now = new Date();
-  const currentMonth = Utilities.formatDate(now, 'GMT+7', 'yyyy-MM');
-  let amount = 0;
-  let dueDate = '';
-  let totalLimit = 0;
-  let availableLimit = 0;
-
-  const amountMatch = body.match(/(?:ยอดเรียกเก็บ|ยอดชำระรอบนี้|ยอดที่ต้องชำระ|ยอดรวมรอบบิล|Total Amount Due|Amount Due)[^\d]{0,25}([0-9,]+\.[0-9]{2})/i);
-  if (amountMatch) {
-    amount = parseFloat(amountMatch[1].replace(/,/g, ''));
-  }
-
-  const totalLimitMatch = body.match(/(?:วงเงินบัตร|วงเงินรวม|วงเงินที่ได้รับอนุมัติ|Credit Limit|Total Limit)[^\d]{0,25}([0-9,]+\.[0-9]{2})/i);
-  if (totalLimitMatch) {
-    totalLimit = parseFloat(totalLimitMatch[1].replace(/,/g, ''));
-  }
-
-  const availLimitMatch = body.match(/(?:วงเงินคงเหลือ|วงเงินคงเหลือที่ใช้ได้|Available Credit|Available Limit)[^\d]{0,25}([0-9,]+\.[0-9]{2})/i);
-  if (availLimitMatch) {
-    availableLimit = parseFloat(availLimitMatch[1].replace(/,/g, ''));
-  }
-
-  const dateMatch = body.match(/(?:ครบกำหนด|Payment Due Date|Due Date)[^\d]{0,25}(\d{1,2}[\/\-\.]\d{1,2}[\/\-\.]\d{2,4})/i);
-  if (dateMatch) {
-    dueDate = dateMatch[1];
-  }
-
-  return {
-    amount: amount,
-    totalLimit: totalLimit,
-    availableLimit: availableLimit,
-    dueDate: dueDate,
-    month: currentMonth
-  };
-}
-
-/**
- * Update or Insert credit source in Personal Credit Vault
- */
-function updateMemberCreditSource(db, memberId, sourceName, sourceType, metrics) {
-  let src = db.sources.find(s => String(s.ownerId) === String(memberId) && s.name.toLowerCase().includes(sourceName.toLowerCase()));
-  if (!src) {
-    src = {
-      id: Date.now().toString() + '_' + Math.floor(Math.random() * 1000),
-      name: sourceName,
-      type: sourceType,
-      ownerId: String(memberId),
-      totalLimit: metrics.totalLimit || 0,
-      availableLimit: metrics.availableLimit || 0,
-      statementDue: metrics.amount,
-      currentMonthDue: metrics.amount,
-      dueDate: metrics.dueDate,
-      updatedAt: Date.now()
-    };
-    db.sources.push(src);
-  } else {
-    src.statementDue = metrics.amount;
-    src.currentMonthDue = metrics.amount;
-    if (metrics.totalLimit > 0) src.totalLimit = metrics.totalLimit;
-    if (metrics.availableLimit > 0) src.availableLimit = metrics.availableLimit;
-    if (metrics.dueDate) src.dueDate = metrics.dueDate;
-    src.updatedAt = Date.now();
-  }
-}
-
-/**
- * Create a pending expense bill for the month if not existing
- */
-function createExpenseBill(db, memberId, sourceName, metrics) {
-  const existing = db.expenses.find(e => 
-    e.month === metrics.month && 
-    String(e.payerId) === String(memberId) && 
-    e.title.includes(sourceName)
-  );
-
-  if (!existing) {
-    const defaultCat = db.categories[0] ? db.categories[0].id : '';
-    const src = db.sources.find(s => String(s.ownerId) === String(memberId) && s.name.includes(sourceName));
-
-    db.expenses.push({
-      id: Date.now().toString() + '_bill',
-      title: 'บิล ' + sourceName + ' (' + metrics.month + ')',
-      month: metrics.month,
-      categoryId: defaultCat,
-      sourceId: src ? src.id : '',
-      paymentType: 'normal',
-      totalAmount: metrics.amount,
-      payerType: 'single',
-      payerId: String(memberId),
-      status: 'pending',
-      createdAt: Date.now(),
-      createdBy: String(memberId)
-    });
-  }
-}
-
-/**
- * ----------------------------------------------------------------------------
- * 5. MacroDroid Webhook Handler (Android Push Notifications)
- * ----------------------------------------------------------------------------
- */
-function handleMacroDroidWebhook(params) {
-  const db = loadDatabase();
-  const memberId = params.memberId || params.payerId || '1776934121366';
-  let sourceName = params.source || params.bank || '';
-  let rawAmount = params.amount !== undefined ? String(params.amount) : '';
-  let amount = 0;
-
-  // 1. Clean source title if empty or MacroDroid token
-  if (!sourceName || sourceName === '[not_title]' || sourceName.trim() === '') {
-    sourceName = 'แจ้งเตือนทดสอบ MacroDroid';
-  }
-
-  // 2. Extract amount from Thai bank notification or handle manual test action
-  if (!rawAmount || rawAmount === '[not_text]' || rawAmount.trim() === '') {
-    amount = 100; // ค่าทดสอบระบบเริ่มต้น เมื่อผู้ใช้กด "ทดสอบการกระทำ" ใน MacroDroid
-  } else {
-    // Regex extract number from Thai text (e.g., "ชำระ 1,450.00 บาท", "THB 250", "100")
-    const match = rawAmount.match(/([0-9]{1,3}(?:,[0-9]{3})*(\.[0-9]{1,2})?|[0-9]+(\.[0-9]{1,2})?)/);
-    if (match) {
-      amount = parseFloat(match[0].replace(/,/g, ''));
-    }
-  }
-
-  if (amount <= 0) amount = 100;
-
-  updateMemberCreditSource(db, memberId, sourceName, 'credit_line', {
-    amount: amount,
-    dueDate: '',
-    month: Utilities.formatDate(new Date(), 'GMT+7', 'yyyy-MM')
-  });
-
-  saveDatabase(db);
-  return createJsonResponse({ 
-    success: true, 
-    updated: sourceName, 
-    amount: amount,
-    memberId: memberId,
-    mode: (rawAmount === '[not_text]' || !rawAmount) ? 'test_mode' : 'live_mode'
-  });
-}
-
-/**
- * ----------------------------------------------------------------------------
- * 6. Utilities & Automated Trigger Setup
- * ----------------------------------------------------------------------------
- */
-function getOrCreateLabel(name) {
-  let label = GmailApp.getUserLabelByName(name);
-  if (!label) {
-    label = GmailApp.createLabel(name);
-  }
-  return label;
-}
-
 function createJsonResponse(data) {
   return ContentService.createTextOutput(JSON.stringify(data))
     .setMimeType(ContentService.MimeType.JSON);
-}
-
-/**
- * Run this function ONCE from GAS editor to automatically scan emails every 6 hours
- */
-function setupAutoScanTrigger() {
-  const triggers = ScriptApp.getProjectTriggers();
-  for (let i = 0; i < triggers.length; i++) {
-    if (triggers[i].getHandlerFunction() === 'scanEmailStatements') {
-      ScriptApp.deleteTrigger(triggers[i]);
-    }
-  }
-
-  ScriptApp.newTrigger('scanEmailStatements')
-    .timeBased()
-    .everyHours(6)
-    .create();
-
-  Logger.log('Scheduled email scan trigger created successfully!');
 }
