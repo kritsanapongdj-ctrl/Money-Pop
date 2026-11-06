@@ -49,12 +49,12 @@ describe('useMoneyPop sync', () => {
     expect(result.current.dbData.expenses.map((e) => e.id)).toEqual(['1']);
   });
 
-  test('saves are sent one at a time in order', async () => {
+  test('saves are sent one at a time in order, carrying only the changed ids', async () => {
     const posts = [];
     const firstPost = deferred();
     global.fetch = jest.fn((url, opts) => {
       if (opts && opts.method === 'POST') {
-        posts.push(JSON.parse(opts.body).expenses.length);
+        posts.push(JSON.parse(opts.body).expenses.deletes);
         return posts.length === 1 ? firstPost.promise : Promise.resolve(jsonRes({ success: true }));
       }
       return Promise.resolve(jsonRes(seed));
@@ -65,9 +65,57 @@ describe('useMoneyPop sync', () => {
 
     act(() => { result.current.deleteExpense(seed.expenses[1]); });
     act(() => { result.current.deleteExpense(seed.expenses[0]); });
-    await waitFor(() => expect(posts).toEqual([1]));
+    await waitFor(() => expect(posts).toEqual([['2']]));
 
     await act(async () => { firstPost.resolve(jsonRes({ success: true })); });
-    await waitFor(() => expect(posts).toEqual([1, 0]));
+    await waitFor(() => expect(posts).toEqual([['2'], ['1']]));
+  });
+
+  test('a save sends only what changed, with the access key', async () => {
+    localStorage.setItem('moneyPopKey', 'secret');
+    let sent;
+    global.fetch = jest.fn((url, opts) => {
+      if (opts && opts.method === 'POST') {
+        sent = JSON.parse(opts.body);
+        return Promise.resolve(jsonRes({ success: true }));
+      }
+      return Promise.resolve(jsonRes(seed));
+    });
+
+    const { result } = renderHook(() => useMoneyPop());
+    await waitFor(() => expect(result.current.dbData.expenses).toHaveLength(2));
+    act(() => { result.current.deleteExpense(seed.expenses[1]); });
+    await waitFor(() => expect(sent).toBeDefined());
+
+    expect(sent.key).toBe('secret');
+    expect(sent.op).toBe('patch');
+    expect(sent.expenses).toEqual({ upserts: [], deletes: ['2'] });
+    expect(sent.fields).toEqual({});
+  });
+
+  test('deleting the remainder of a part-paid instalment keeps the series', async () => {
+    localStorage.setItem('moneyPopUser', 'a');
+    const series = ['1', '2'].map((n) => ({
+      id: 'g1-' + n, groupId: 'g1', installmentGroupId: 'g1', paymentType: 'installment',
+      installmentMonths: 2, currentInstallment: Number(n), title: 'phone', month: '2026-1' + n,
+      totalAmount: 500, payerType: 'single', payerId: 'a', status: 'pending'
+    }));
+    global.fetch = jest.fn((url, opts) => (
+      opts && opts.method === 'POST'
+        ? Promise.resolve(jsonRes({ success: true }))
+        : Promise.resolve(jsonRes({ ...seed, expenses: series }))
+    ));
+
+    const { result } = renderHook(() => useMoneyPop());
+    await waitFor(() => expect(result.current.dbData.expenses).toHaveLength(2));
+
+    act(() => { result.current.setPartialPayModal({ open: true, exp: series[0], amount: '100', payerId: '' }); });
+    act(() => { result.current.confirmPartialPay({ preventDefault() {} }); });
+    const remainder = result.current.dbData.expenses.find((e) => e.id.endsWith('-rem'));
+    expect(remainder.groupId).toBeUndefined();
+    expect(remainder.paymentType).toBe('normal');
+
+    act(() => { result.current.deleteExpense(remainder); });
+    expect(result.current.dbData.expenses.map((e) => e.id).sort()).toEqual(['g1-1', 'g1-2']);
   });
 });

@@ -1,4 +1,4 @@
-import { filterOutExpense, getExpenseGroupId, isInstallmentExpense } from './utils/expenseUtils';
+import { filterOutExpense, getExpenseGroupId, isInstallmentExpense, diffExpenses, mergePaidState } from './utils/expenseUtils';
 import { formatCurrency } from './utils/currency';
 
 describe('Money-Pop Utilities & Business Logic Tests', () => {
@@ -95,6 +95,40 @@ describe('Money-Pop Utilities & Business Logic Tests', () => {
       const result = filterOutExpense(expenses, { id: 'phone-1', paymentType: 'installment' });
       expect(result.length).toBe(1);
       expect(result[0].id).toBe('other-1');
+    });
+  });
+
+  describe('diffExpenses (send only what changed)', () => {
+    test('reports edited, added and removed ids and ignores untouched rows', () => {
+      const prev = [{ id: '1', t: 'a' }, { id: '2', t: 'b' }, { id: '3', t: 'c' }];
+      const next = [{ id: '1', t: 'a' }, { id: '2', t: 'B' }, { id: '4', t: 'd' }];
+      const { upserts, deletes } = diffExpenses(prev, next);
+      expect(upserts.map((x) => x.id)).toEqual(['2', '4']);
+      expect(deletes).toEqual(['3']);
+    });
+  });
+
+  describe('mergePaidState (editing an instalment series)', () => {
+    test('keeps what was already paid and its receipt time', () => {
+      const old = { id: 'g-1', status: 'paid', paidMonth: '2026-10', paidAt: 111, paidBy: 'a', createdAt: 5 };
+      const next = { id: 'g-1', title: 'renamed', status: 'pending', paidMonth: null, paidAt: null, createdAt: 9 };
+      expect(mergePaidState(next, old)).toMatchObject({
+        title: 'renamed', status: 'paid', paidMonth: '2026-10', paidAt: 111, paidBy: 'a', createdAt: 5
+      });
+    });
+
+    test('keeps per-member paid flags on split instalments', () => {
+      const old = { splitDetails: { a: { paid: true, paidMonth: '2026-10', paidAt: 1, paidBy: 'a' }, b: { paid: false } } };
+      const next = { splitDetails: { a: { amount: 5, paid: false }, b: { amount: 5, paid: false } } };
+      const merged = mergePaidState(next, old);
+      expect(merged.splitDetails.a).toMatchObject({ amount: 5, paid: true, paidAt: 1 });
+      expect(merged.splitDetails.b.paid).toBe(false);
+      expect(merged.status).toBe('pending');
+    });
+
+    test('a new instalment with nothing before it is unchanged', () => {
+      const next = { id: 'g-9', status: 'pending' };
+      expect(mergePaidState(next, undefined)).toBe(next);
     });
   });
 });

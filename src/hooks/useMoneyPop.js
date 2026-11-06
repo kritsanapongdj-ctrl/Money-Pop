@@ -1,6 +1,9 @@
 import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { GAS_URL } from '../constants/theme';
-import { filterOutExpense, isInstallmentExpense } from '../utils/expenseUtils';
+import { filterOutExpense, isInstallmentExpense, diffExpenses } from '../utils/expenseUtils';
+
+const KEY_STORAGE = 'moneyPopKey';
+const SYNCED_FIELDS = ['members', 'categories', 'sources', 'savings'];
 
 export function useMoneyPop() {
   const [dbData, setDbData] = useState({ 
@@ -48,15 +51,24 @@ export function useMoneyPop() {
     setTimeout(() => setToast(''), 3000);
   }, []);
 
-  const fetchData = useCallback(async (silent = false) => {
+  const fetchData = useCallback(async (silent = false, retried = false) => {
     if (!silent) setIsLoading(true);
     if (!GAS_URL) return;
     if (silent && pendingSaves.current > 0) return;
     const seq = writeSeq.current;
     try {
       if (!silent) setIsSyncing(true);
-      const res = await fetch(`${GAS_URL}?t=${Date.now()}`);
+      const key = localStorage.getItem(KEY_STORAGE) || '';
+      const res = await fetch(`${GAS_URL}?t=${Date.now()}&key=${encodeURIComponent(key)}`);
       const data = await res.json();
+      if (data && data.error === 'unauthorized') {
+        const entered = !silent && !retried && window.prompt('กรุณากรอกรหัสครอบครัวเพื่อเข้าใช้งาน');
+        if (entered) {
+          localStorage.setItem(KEY_STORAGE, entered.trim());
+          return fetchData(silent, true);
+        }
+        throw new Error('unauthorized');
+      }
       if (seq !== writeSeq.current || pendingSaves.current > 0) return;
       if (data && (
         (data.members && data.members.length > 0) || 
@@ -98,20 +110,28 @@ export function useMoneyPop() {
   }, [fetchData]);
 
   const updateDB = (newDataFields) => {
-    const updated = { ...dbRef.current, ...newDataFields };
-    if (updated.expenses) {
-      const seen = new Set();
-      updated.expenses = updated.expenses.filter((x) => !seen.has(String(x.id)) && seen.add(String(x.id)));
-    }
+    const prev = dbRef.current;
+    const updated = { ...prev, ...newDataFields };
+    if (!Array.isArray(updated.expenses)) updated.expenses = prev.expenses;
+    const seen = new Set();
+    updated.expenses = updated.expenses.filter((x) => !seen.has(String(x.id)) && seen.add(String(x.id)));
     dbRef.current = updated;
     writeSeq.current += 1;
     setDbData(updated);
     localStorage.setItem("moneyPopDB", JSON.stringify(updated));
 
     if (!GAS_URL) return;
+    // Send only what changed so another device's edits are never overwritten
+    const fields = {};
+    SYNCED_FIELDS.forEach((k) => {
+      if (JSON.stringify(updated[k]) !== JSON.stringify(prev[k])) fields[k] = updated[k];
+    });
+    const expenses = diffExpenses(prev.expenses, updated.expenses);
+    if (!Object.keys(fields).length && !expenses.upserts.length && !expenses.deletes.length) return;
+
     pendingSaves.current += 1;
     setIsSyncing(true);
-    const body = JSON.stringify(updated);
+    const body = JSON.stringify({ op: 'patch', key: localStorage.getItem(KEY_STORAGE) || '', fields, expenses });
     saveChain.current = saveChain.current.then(async () => {
       try {
         const res = await fetch(GAS_URL, {
@@ -392,6 +412,10 @@ export function useMoneyPop() {
         updatedAt: Date.now(), 
         title: exp.title + ' (ยอดคงเหลือ)' 
       };
+      // The remainder is its own bill: keeping the series fields would make deleting it wipe the whole instalment series
+      ['groupId', 'installmentGroupId', 'installmentMonths', 'currentInstallment', 'fullTotalAmount', 'isMonthlyAmount']
+        .forEach((k) => delete bill2[k]);
+      bill2.paymentType = 'normal';
 
       if (exp.payerType === 'single') {
         bill1.totalAmount = splitAmount;

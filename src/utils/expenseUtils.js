@@ -58,3 +58,39 @@ export const filterOutExpense = (expenses, targetExp) => {
     return true;
   });
 };
+
+/**
+ * Compare two expense lists by id. The server only receives what changed,
+ * so another device's edits are never overwritten by a stale full copy.
+ */
+export const diffExpenses = (prev = [], next = []) => {
+  const before = new Map(prev.map((x) => [String(x.id), JSON.stringify(x)]));
+  const upserts = next.filter((x) => before.get(String(x.id)) !== JSON.stringify(x));
+  const kept = new Set(next.map((x) => String(x.id)));
+  const deletes = prev.map((x) => String(x.id)).filter((id) => !kept.has(id));
+  return { upserts, deletes };
+};
+
+/**
+ * When an installment series is rebuilt by an edit, keep what was already paid
+ * (status, paid month/time/payer, receipts) for the instalment that existed before.
+ */
+export const mergePaidState = (next, old) => {
+  if (!old) return next;
+  const merged = {
+    ...next,
+    status: old.status,
+    paidMonth: old.paidMonth ?? null,
+    paidAt: old.paidAt ?? null,
+    paidBy: old.paidBy,
+    createdAt: old.createdAt ?? next.createdAt
+  };
+  if (next.splitDetails) {
+    merged.splitDetails = Object.fromEntries(Object.entries(next.splitDetails).map(([id, d]) => {
+      const o = old.splitDetails?.[id];
+      return [id, o ? { ...d, paid: o.paid, paidMonth: o.paidMonth ?? null, paidAt: o.paidAt ?? null, paidBy: o.paidBy } : d];
+    }));
+    merged.status = Object.values(merged.splitDetails).every((v) => v.paid) ? 'paid' : 'pending';
+  }
+  return merged;
+};

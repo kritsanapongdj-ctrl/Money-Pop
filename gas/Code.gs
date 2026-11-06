@@ -1,59 +1,108 @@
 /**
  * ============================================================================
- * Money-Pop Vault - Google Apps Script Backend (v5.3 Full Sheet Restore)
+ * Money-Pop Vault - Google Apps Script Backend (v6 patch API)
  * ============================================================================
  * Project ID: 1SLbXvbq4avVLRNt71lMNePINA35BZE-43CGfeRl-oyDJW7p9quOPXly6
  * Spreadsheet ID: 1tfz15iDlexM-DjGSwzIPST0zPmrcH8ixyrHMpk-zuQc
  * Spreadsheet Link: https://docs.google.com/spreadsheets/d/1tfz15iDlexM-DjGSwzIPST0zPmrcH8ixyrHMpk-zuQc/edit
+ *
+ * Access key: set Script property API_KEY (Project Settings > Script properties).
+ * While it is unset the API stays open (old behaviour); once set, every call must send it.
  */
 
 const SCRIPT_PROP = PropertiesService.getScriptProperties();
-const DB_PROP_KEY = 'moneyPopDB';
+const BACKUP_PREFIX = 'Backup_';
+const BACKUP_KEEP = 7;
+const LIST_KEYS = ['members', 'categories', 'sources'];
 
 /**
  * ----------------------------------------------------------------------------
- * 1. HTTP GET: Data retrieval & Manual Trigger endpoints
+ * 1. HTTP GET: return the database
  * ----------------------------------------------------------------------------
  */
 function doGet(e) {
   e = e || { parameter: {} };
-  const action = e.parameter.action;
+  if (!isAuthorized(e.parameter.key)) return createJsonResponse({ error: 'unauthorized' });
 
-  // Trigger: Debug & Auto-Restore Inspector
-  if (action === 'debugRestore') {
-    return createJsonResponse(debugRestoreData());
-  }
-
-  // Default: Return Full Database JSON
   const db = loadDatabase();
+  // Old vault PINs may still sit in member rows; never serve them
+  db.members = (db.members || []).map(function(m) {
+    const copy = Object.assign({}, m);
+    delete copy.pin;
+    return copy;
+  });
   return createJsonResponse(db);
 }
 
 /**
  * ----------------------------------------------------------------------------
- * 2. HTTP POST: Data updates from Web App or Webhooks
+ * 2. HTTP POST: apply a patch { key, expenses: {upserts, deletes}, fields }
+ *    The app sends only what it changed, so two devices never overwrite each other.
  * ----------------------------------------------------------------------------
  */
 function doPost(e) {
   try {
-    const rawData = e.postData.contents;
-    const payload = JSON.parse(rawData);
+    const payload = JSON.parse(e.postData.contents);
+    if (!isAuthorized(payload.key)) return createJsonResponse({ success: false, error: 'unauthorized' });
+    if (payload.op !== 'patch') return createJsonResponse({ success: false, error: 'unsupported request' });
 
-    // Full Database Save from React Web App
-    saveDatabase(payload);
+    const lock = LockService.getScriptLock();
+    lock.waitLock(20000);
+    try {
+      const db = loadDatabase();
+      applyPatch(db, payload);
+      saveDatabase(db);
+    } finally {
+      lock.releaseLock();
+    }
     return createJsonResponse({ success: true, timestamp: Date.now() });
   } catch (err) {
     return createJsonResponse({ success: false, error: err.toString() });
   }
 }
 
+function isAuthorized(key) {
+  const expected = SCRIPT_PROP.getProperty('API_KEY');
+  return !expected || String(key || '') === expected;
+}
+
+function applyPatch(db, p) {
+  const fields = p.fields || {};
+  LIST_KEYS.forEach(function(k) {
+    if (k in fields) {
+      if (!Array.isArray(fields[k])) throw new Error(k + ' must be a list');
+      db[k] = fields[k];
+    }
+  });
+  if ('savings' in fields && fields.savings && typeof fields.savings === 'object') db.savings = fields.savings;
+
+  const ex = p.expenses || {};
+  const deletes = {};
+  (ex.deletes || []).forEach(function(id) { deletes[String(id)] = true; });
+  const upserts = {};
+  (ex.upserts || []).forEach(function(x) {
+    if (!x || x.id === undefined) throw new Error('expense without id');
+    upserts[String(x.id)] = x;
+  });
+
+  const seen = {};
+  const next = [];
+  (db.expenses || []).forEach(function(x) {
+    const id = String(x.id);
+    if (deletes[id]) return;
+    if (upserts[id]) { next.push(upserts[id]); seen[id] = true; } else next.push(x);
+  });
+  const added = (ex.upserts || []).filter(function(x) { return !seen[String(x.id)] && !deletes[String(x.id)]; });
+  db.expenses = dedupeById(added.concat(next));
+}
+
 /**
  * ----------------------------------------------------------------------------
- * 3. Database Storage Helpers (Self-Healing: ScriptProperties + Google Sheet)
+ * 3. Storage: RawData sheet is the source of truth, with daily backup sheets
  * ----------------------------------------------------------------------------
  */
 function loadDatabase() {
-  let db = {
+  const db = {
     members: [],
     categories: [],
     sources: [],
@@ -61,51 +110,15 @@ function loadDatabase() {
     expenses: []
   };
 
-  // 1. Read existing members/categories/sources from ScriptProperties
-  const jsonStr = SCRIPT_PROP.getProperty(DB_PROP_KEY);
-  if (jsonStr) {
-    try {
-      const parsed = JSON.parse(jsonStr);
-      if (parsed && typeof parsed === 'object') {
-        db = Object.assign(db, parsed);
-      }
-    } catch (e) {}
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const rawData = loadFromRawDataSheet(ss);
+  if (rawData && Array.isArray(rawData.expenses)) {
+    Object.assign(db, rawData);
+  } else {
+    // One-time seed from the legacy "Expenses" tab, only when RawData holds no valid data yet
+    db.expenses = loadExpensesFromSheet(ss);
   }
-
-  // 2. RawData sheet holds the last full save from the app, so it is the source of truth.
-  //    The legacy "Expenses" tab is only a one-time seed when RawData has no data yet;
-  //    otherwise deleted/edited rows would be resurrected from it on every load.
-  try {
-    const ss = SpreadsheetApp.getActiveSpreadsheet();
-    if (ss) {
-      const rawData = loadFromRawDataSheet(ss);
-      if (rawData) {
-        db = Object.assign(db, rawData);
-      } else if (!db.expenses || db.expenses.length === 0) {
-        const sheetExpenses = loadExpensesFromSheet(ss);
-        if (sheetExpenses && sheetExpenses.length > 0) db.expenses = sheetExpenses;
-      }
-    }
-  } catch (err) {
-    Logger.log('Spreadsheet load notice: ' + err);
-  }
-
   db.expenses = dedupeById(db.expenses);
-
-  // Save light metadata back to ScriptProperties safely (avoid 9KB property overflow)
-  try {
-    const meta = {
-      members: db.members || [],
-      categories: db.categories || [],
-      sources: db.sources || [],
-      savings: db.savings || { currentAmount: 0, transactions: [] }
-    };
-    const metaStr = JSON.stringify(meta);
-    if (metaStr.length < 8500) {
-      SCRIPT_PROP.setProperty(DB_PROP_KEY, metaStr);
-    }
-  } catch (e) {}
-
   return db;
 }
 
@@ -119,31 +132,43 @@ function dedupeById(list) {
   });
 }
 
+/**
+ * Caller must hold the script lock. Writes the new JSON over the old cells first
+ * and only then clears leftover cells, so a timeout can never leave RawData empty.
+ */
 function saveDatabase(db) {
-  // Serialize writers so concurrent saves cannot clobber each other mid-write
-  const lock = LockService.getScriptLock();
-  lock.waitLock(20000);
-  try {
-    db.expenses = dedupeById(db.expenses);
-    const ss = SpreadsheetApp.getActiveSpreadsheet();
-    if (ss) {
-      let rawSheet = ss.getSheetByName('RawData');
-      if (!rawSheet) rawSheet = ss.insertSheet('RawData');
-      if (rawSheet) {
-        // Chunk JSON by 40,000 characters across columns to prevent Google Sheets 50k cell limit error
-        const str = JSON.stringify(db);
-        const chunkSize = 40000;
-        const chunks = [];
-        for (let i = 0; i < str.length; i += chunkSize) {
-          chunks.push(str.slice(i, i + chunkSize));
-        }
-        rawSheet.clear();
-        rawSheet.getRange(1, 1, 1, chunks.length).setValues([chunks]);
-      }
-    }
-  } finally {
-    lock.releaseLock();
+  if (!Array.isArray(db.expenses) || !Array.isArray(db.members)) throw new Error('refusing to save invalid database');
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  let rawSheet = ss.getSheetByName('RawData');
+  if (!rawSheet) rawSheet = ss.insertSheet('RawData');
+
+  backupRawDataDaily(ss, rawSheet);
+
+  // Chunk JSON by 40,000 characters across columns to prevent Google Sheets 50k cell limit error
+  const str = JSON.stringify(db);
+  const chunkSize = 40000;
+  const chunks = [];
+  for (let i = 0; i < str.length; i += chunkSize) {
+    chunks.push(str.slice(i, i + chunkSize));
   }
+  const oldCols = rawSheet.getLastColumn();
+  rawSheet.getRange(1, 1, 1, chunks.length).setValues([chunks]);
+  if (oldCols > chunks.length) rawSheet.getRange(1, chunks.length + 1, 1, oldCols - chunks.length).clearContent();
+}
+
+function backupRawDataDaily(ss, rawSheet) {
+  if (rawSheet.getLastColumn() < 1) return;
+  const name = BACKUP_PREFIX + Utilities.formatDate(new Date(), 'GMT+7', 'yyyyMMdd');
+  if (ss.getSheetByName(name)) return;
+  rawSheet.copyTo(ss).setName(name).hideSheet();
+
+  const backups = ss.getSheets()
+    .filter(function(s) { return s.getName().indexOf(BACKUP_PREFIX) === 0; })
+    .map(function(s) { return s.getName(); })
+    .sort();
+  backups.slice(0, Math.max(0, backups.length - BACKUP_KEEP)).forEach(function(n) {
+    ss.deleteSheet(ss.getSheetByName(n));
+  });
 }
 
 /**
@@ -240,41 +265,9 @@ function loadFromRawDataSheet(ss) {
   for (let c = 0; c < vals.length; c++) {
     if (typeof vals[c] === 'string') fullStr += vals[c];
   }
-  if (fullStr.trim().startsWith('{')) {
-    try {
-      return JSON.parse(fullStr);
-    } catch (e) {}
-  }
-  return null;
-}
-
-/**
- * Diagnostic & Restore helper function
- */
-function debugRestoreData() {
-  // Clear cached DB in ScriptProperties to force fresh read of sheet
-  SCRIPT_PROP.deleteProperty(DB_PROP_KEY);
-
-  const loaded = loadDatabase();
-  const ss = SpreadsheetApp.getActiveSpreadsheet();
-
-  const report = {
-    spreadsheetFound: !!ss,
-    spreadsheetName: ss ? ss.getName() : '',
-    spreadsheetId: ss ? ss.getId() : '',
-    spreadsheetUrl: ss ? ss.getUrl() : '',
-    restoredCounts: {
-      members: loaded.members ? loaded.members.length : 0,
-      categories: loaded.categories ? loaded.categories.length : 0,
-      sources: loaded.sources ? loaded.sources.length : 0,
-      expenses: loaded.expenses ? loaded.expenses.length : 0,
-      savingsAmount: loaded.savings ? loaded.savings.currentAmount : 0
-    },
-    firstThreeExpenses: loaded.expenses ? loaded.expenses.slice(0, 3) : []
-  };
-
-  Logger.log(JSON.stringify(report, null, 2));
-  return report;
+  if (!fullStr.trim()) return null;
+  // Never fall back to the legacy seed when RawData has content we cannot read: the next save would overwrite it
+  return JSON.parse(fullStr);
 }
 
 /**

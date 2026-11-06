@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { X } from 'lucide-react';
 import { theme } from '../../constants/theme';
-import { filterOutExpense, getExpenseGroupId } from '../../utils/expenseUtils';
+import { filterOutExpense, getExpenseGroupId, mergePaidState } from '../../utils/expenseUtils';
 
 export default function ExpenseFormModal({ 
   editingExpense, 
@@ -94,6 +94,8 @@ export default function ExpenseFormModal({
         });
       }
 
+      const oldSeries = editingExpense ? dbData.expenses.filter((x) => getExpenseGroupId(x) === groupId) : [];
+
       for (let i = 1; i <= tMonths; i++) {
         let tm = bMonth + i - 1;
         let ty = bYear;
@@ -117,7 +119,9 @@ export default function ExpenseFormModal({
           });
         }
 
-        newExpenses.push({
+        const oldItem = oldSeries.find((x) => Number(x.currentInstallment) === i)
+          || oldSeries.find((x) => String(x.id) === `${groupId}-${i}`);
+        newExpenses.push(mergePaidState({
           ...baseData,
           id: `${groupId}-${i}`,
           groupId,
@@ -133,7 +137,7 @@ export default function ExpenseFormModal({
           paidMonth: isPast ? thisMonth : null,
           paidAt: isPast ? Date.now() : null,
           createdAt: Date.now() + i
-        });
+        }, oldItem));
       }
     } else {
       baseData.totalAmount = amount;
