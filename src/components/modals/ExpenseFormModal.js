@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { X } from 'lucide-react';
 import { theme } from '../../constants/theme';
-import { filterOutExpense, getExpenseGroupId, mergePaidState } from '../../utils/expenseUtils';
+import { filterOutExpense, getExpenseGroupId, mergePaidState, splitEvenly, currentMonth } from '../../utils/expenseUtils';
 
 export default function ExpenseFormModal({ 
   editingExpense, 
@@ -21,7 +21,7 @@ export default function ExpenseFormModal({
     }
     return {
       title: '',
-      month: new Date().toISOString().slice(0, 7),
+      month: currentMonth(),
       categoryId: dbData.categories[0]?.id || '',
       sourceId: dbData.sources[0]?.id || '',
       paymentType: 'normal',
@@ -73,7 +73,7 @@ export default function ExpenseFormModal({
         alert("ผ่อนชำระต้องมากกว่า 1 งวด");
         return;
       }
-      const mAmount = amount / tMonths;
+      const monthly = splitEvenly(amount, tMonths);
       const [y, m] = formData.month.split('-').map(Number);
       let bMonth = m - (parseInt(formData.currentInstallment, 10) || 1) + 1;
       let bYear = y;
@@ -82,16 +82,10 @@ export default function ExpenseFormModal({
         bYear -= 1; 
       }
 
-      let splitData = {};
-      if (formData.payerType === 'split') {
-        const sel = Object.keys(splitSelection).filter((k) => splitSelection[k]);
-        if (sel.length === 0) {
-          alert("เลือกผู้จ่ายอย่างน้อย 1 คน");
-          return;
-        }
-        sel.forEach((id) => {
-          splitData[id] = { amount: mAmount / sel.length, paid: false };
-        });
+      const sel = Object.keys(splitSelection).filter((k) => splitSelection[k]);
+      if (formData.payerType === 'split' && sel.length === 0) {
+        alert("เลือกผู้จ่ายอย่างน้อย 1 คน");
+        return;
       }
 
       const oldSeries = editingExpense ? dbData.expenses.filter((x) => getExpenseGroupId(x) === groupId) : [];
@@ -109,9 +103,10 @@ export default function ExpenseFormModal({
         let splitDataCopy = undefined;
         if (formData.payerType === 'split') {
           splitDataCopy = {};
-          Object.keys(splitData).forEach((id) => {
+          const shares = splitEvenly(monthly[i - 1], sel.length);
+          sel.forEach((id, k) => {
             splitDataCopy[id] = { 
-              ...splitData[id], 
+              amount: shares[k], 
               paid: isPast, 
               paidMonth: isPast ? thisMonth : null, 
               paidAt: isPast ? Date.now() : null 
@@ -127,7 +122,7 @@ export default function ExpenseFormModal({
           groupId,
           installmentGroupId: groupId, // Support both fields for backwards compatibility
           month: thisMonth,
-          totalAmount: mAmount,
+          totalAmount: monthly[i - 1],
           fullTotalAmount: amount,
           isMonthlyAmount: true,
           installmentMonths: tMonths,
@@ -153,9 +148,10 @@ export default function ExpenseFormModal({
           return;
         }
         const splitData = {};
-        sel.forEach((id) => {
+        const shares = splitEvenly(amount, sel.length);
+        sel.forEach((id, k) => {
           splitData[id] = { 
-            amount: amount / sel.length, 
+            amount: shares[k], 
             paid: editingExpense?.splitDetails?.[id]?.paid || false, 
             paidMonth: editingExpense?.splitDetails?.[id]?.paidMonth || null, 
             paidAt: editingExpense?.splitDetails?.[id]?.paidAt || null 

@@ -1,6 +1,6 @@
 import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { GAS_URL } from '../constants/theme';
-import { filterOutExpense, isInstallmentExpense, diffExpenses } from '../utils/expenseUtils';
+import { filterOutExpense, isInstallmentExpense, diffExpenses, currentMonth, validateImport } from '../utils/expenseUtils';
 
 const KEY_STORAGE = 'moneyPopKey';
 const SYNCED_FIELDS = ['members', 'categories', 'sources', 'savings'];
@@ -17,7 +17,7 @@ export function useMoneyPop() {
   const [isLoading, setIsLoading] = useState(true);
   const [isSyncing, setIsSyncing] = useState(false);
   const [filters, setFilters] = useState({ 
-    month: new Date().toISOString().slice(0, 7), 
+    month: currentMonth(), 
     payer: '', 
     category: '' 
   });
@@ -177,7 +177,6 @@ export function useMoneyPop() {
 
       if (!filters.month || exp.month === filters.month) return true;
       if (exp.month < filters.month) {
-        if (exp.month < '2026-06') return false; // Ignore before June 2026 for rollover
         if (exp.payerType === 'single') {
           const pMonth = (exp.status === 'paid' && !exp.paidMonth) ? exp.month : exp.paidMonth;
           return !pMonth || pMonth >= filters.month;
@@ -263,7 +262,7 @@ export function useMoneyPop() {
 
   const bulkPay = () => {
     if (!currentUser) return showToast("⚠️ กรุณาเลือกชื่อ 'ผู้ทำรายการ' ก่อนทำรายการ");
-    const pMonth = filters.month || new Date().toISOString().slice(0, 7);
+    const pMonth = filters.month || currentMonth();
     const pAt = Date.now();
     const paidItems = [];
     let totalPaid = 0;
@@ -386,7 +385,7 @@ export function useMoneyPop() {
       originalAmount = parseFloat(exp.splitDetails?.[payerId]?.amount) || 0;
     }
 
-    const pMonth = filters.month || new Date().toISOString().slice(0, 7);
+    const pMonth = filters.month || currentMonth();
     const pAt = Date.now();
 
     if (splitAmount >= originalAmount) {
@@ -458,17 +457,20 @@ export function useMoneyPop() {
     });
   };
 
-  const handleExportData = () => {
-    const dataStr = JSON.stringify(dbData, null, 2);
-    const dataBlob = new Blob([dataStr], { type: 'application/json' });
+  const downloadBackup = (data, prefix) => {
+    const dataBlob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(dataBlob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = `MoneyPop_Backup_${new Date().toISOString().slice(0, 10)}.json`;
+    link.download = `${prefix}_${new Date().toISOString().slice(0, 10)}.json`;
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
     URL.revokeObjectURL(url);
+  };
+
+  const handleExportData = () => {
+    downloadBackup(dbRef.current, 'MoneyPop_Backup');
     showToast("ดาวน์โหลดข้อมูล Backup สำเร็จ");
   };
 
@@ -480,13 +482,15 @@ export function useMoneyPop() {
     reader.onload = (e) => {
       try {
         const importedData = JSON.parse(e.target.result);
-        if (importedData && typeof importedData === 'object' && ('expenses' in importedData || 'categories' in importedData)) {
-          if (window.confirm("คุณต้องการนำเข้าข้อมูลนี้มาแทนที่ข้อมูลปัจจุบันใช่หรือไม่? ข้อมูลเดิมจะถูกเขียนทับ")) {
-            updateDB(importedData);
-            showToast("นำเข้าข้อมูลและอัปเดตระบบสำเร็จ");
-          }
-        } else {
-          alert("รูปแบบไฟล์ไม่ถูกต้อง กรุณาใช้ไฟล์ JSON ที่ได้จากการ Backup ของ Money-Pop");
+        const problem = validateImport(importedData);
+        if (problem) {
+          alert(`นำเข้าไม่ได้: ${problem}\nกรุณาใช้ไฟล์ JSON ที่ได้จากการ Backup ของ Money-Pop`);
+          return;
+        }
+        if (window.confirm("คุณต้องการนำเข้าข้อมูลนี้มาแทนที่ข้อมูลปัจจุบันใช่หรือไม่? ระบบจะดาวน์โหลดไฟล์สำรองของข้อมูลปัจจุบันให้ก่อน")) {
+          downloadBackup(dbRef.current, 'MoneyPop_BeforeImport');
+          updateDB(importedData);
+          showToast("นำเข้าข้อมูลและอัปเดตระบบสำเร็จ");
         }
       } catch (err) {
         alert("เกิดข้อผิดพลาดในการอ่านไฟล์: " + err.message);

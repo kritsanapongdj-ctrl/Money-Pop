@@ -94,3 +94,31 @@ export const mergePaidState = (next, old) => {
   }
   return merged;
 };
+
+/**
+ * Split a baht amount into n shares in whole satang that add up exactly to the total
+ * (the first shares take the leftover satang), so 1000 / 3 is 333.34 + 333.33 + 333.33.
+ */
+export const splitEvenly = (total, n) => {
+  const cents = Math.round((parseFloat(total) || 0) * 100);
+  const count = Math.max(1, n);
+  const base = Math.floor(cents / count);
+  const extra = cents - base * count;
+  return Array.from({ length: count }, (_, i) => (base + (i < extra ? 1 : 0)) / 100);
+};
+
+/** "YYYY-MM" in the device's own time zone (toISOString would be UTC and a month behind in Thailand just after midnight). */
+export const currentMonth = (now = new Date()) =>
+  `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+
+/** Returns a Thai error message when an imported backup would break the app, otherwise null. */
+export const validateImport = (data) => {
+  if (!data || typeof data !== 'object' || Array.isArray(data)) return 'ไฟล์ไม่ใช่ข้อมูลสำรองของ Money-Pop';
+  if (!Array.isArray(data.expenses)) return 'ไม่พบรายการ expenses (ต้องเป็นรายการแบบ array)';
+  if (data.expenses.some((x) => !x || typeof x !== 'object' || x.id === undefined || x.id === null)) {
+    return 'มีรายการบิลที่ไม่มี id';
+  }
+  const bad = ['members', 'categories', 'sources'].find((k) => k in data && !Array.isArray(data[k]));
+  if (bad) return `ข้อมูล ${bad} ต้องเป็นรายการแบบ array`;
+  return null;
+};

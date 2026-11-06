@@ -118,4 +118,60 @@ describe('useMoneyPop sync', () => {
     act(() => { result.current.deleteExpense(remainder); });
     expect(result.current.dbData.expenses.map((e) => e.id).sort()).toEqual(['g1-1', 'g1-2']);
   });
+
+  test('an old unpaid bill rolls over into later months', async () => {
+    const old = { id: 'old', title: 'old debt', month: '2026-03', totalAmount: 5, payerType: 'single', payerId: 'a', status: 'pending' };
+    const paid = { ...old, id: 'paid', status: 'paid', paidMonth: '2026-03' };
+    global.fetch = jest.fn(() => Promise.resolve(jsonRes({ ...seed, expenses: [old, paid] })));
+
+    const { result } = renderHook(() => useMoneyPop());
+    await waitFor(() => expect(result.current.dbData.expenses).toHaveLength(2));
+    act(() => { result.current.setFilters({ month: '2026-11', payer: '', category: '' }); });
+
+    expect(result.current.filteredExps.map((e) => e.id)).toEqual(['old']);
+  });
+
+  describe('importing a backup', () => {
+    const importFile = (text) => {
+      const file = new File([text], 'backup.json', { type: 'application/json' });
+      return { target: { files: [file], value: '' } };
+    };
+
+    beforeEach(() => {
+      window.alert = jest.fn();
+      URL.createObjectURL = jest.fn(() => 'blob:x');
+      URL.revokeObjectURL = jest.fn();
+      jest.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    });
+    afterEach(() => jest.restoreAllMocks());
+
+    test('a broken file is refused and nothing is saved', async () => {
+      const posts = [];
+      global.fetch = jest.fn((url, opts) => {
+        if (opts && opts.method === 'POST') posts.push(opts.body);
+        return Promise.resolve(jsonRes(seed));
+      });
+      const { result } = renderHook(() => useMoneyPop());
+      await waitFor(() => expect(result.current.dbData.expenses).toHaveLength(2));
+
+      act(() => { result.current.handleImportData(importFile('{"expenses": null}')); });
+      await waitFor(() => expect(window.alert).toHaveBeenCalled());
+
+      expect(window.confirm).not.toHaveBeenCalled();
+      expect(posts).toHaveLength(0);
+      expect(result.current.dbData.expenses).toHaveLength(2);
+    });
+
+    test('a good file downloads a backup of the current data first, then replaces it', async () => {
+      global.fetch = jest.fn((url, opts) => Promise.resolve(jsonRes(opts && opts.method === 'POST' ? { success: true } : seed)));
+      const { result } = renderHook(() => useMoneyPop());
+      await waitFor(() => expect(result.current.dbData.expenses).toHaveLength(2));
+
+      const incoming = { ...seed, expenses: [{ id: '7', title: 'imported', month: '2026-11', totalAmount: 1, payerType: 'single', status: 'pending' }] };
+      act(() => { result.current.handleImportData(importFile(JSON.stringify(incoming))); });
+      await waitFor(() => expect(result.current.dbData.expenses.map((e) => e.id)).toEqual(['7']));
+
+      expect(HTMLAnchorElement.prototype.click).toHaveBeenCalledTimes(1);
+    });
+  });
 });

@@ -1,4 +1,4 @@
-import { filterOutExpense, getExpenseGroupId, isInstallmentExpense, diffExpenses, mergePaidState } from './utils/expenseUtils';
+import { filterOutExpense, getExpenseGroupId, isInstallmentExpense, diffExpenses, mergePaidState, splitEvenly, currentMonth, validateImport } from './utils/expenseUtils';
 import { formatCurrency } from './utils/currency';
 
 describe('Money-Pop Utilities & Business Logic Tests', () => {
@@ -129,6 +129,41 @@ describe('Money-Pop Utilities & Business Logic Tests', () => {
     test('a new instalment with nothing before it is unchanged', () => {
       const next = { id: 'g-9', status: 'pending' };
       expect(mergePaidState(next, undefined)).toBe(next);
+    });
+  });
+
+  describe('splitEvenly (whole satang, exact total)', () => {
+    const sum = (a) => Math.round(a.reduce((x, y) => x + y, 0) * 100);
+    test('1000 / 3 adds up to exactly 1000', () => {
+      expect(splitEvenly(1000, 3)).toEqual([333.34, 333.33, 333.33]);
+      expect(sum(splitEvenly(1000, 3))).toBe(100000);
+    });
+    test('never loses or invents a satang', () => {
+      [[100, 7], [0.05, 2], [2904.08, 5], [99.99, 3], [10, 1]].forEach(([t, n]) => {
+        const parts = splitEvenly(t, n);
+        expect(parts).toHaveLength(n);
+        expect(sum(parts)).toBe(Math.round(t * 100));
+      });
+    });
+  });
+
+  describe('currentMonth (device time zone)', () => {
+    test('uses the local month, not the UTC month', () => {
+      expect(currentMonth(new Date(2026, 10, 1, 0, 30))).toBe('2026-11');
+      expect(currentMonth(new Date(2026, 0, 31, 23, 59))).toBe('2026-01');
+    });
+  });
+
+  describe('validateImport', () => {
+    test('accepts a normal backup', () => {
+      expect(validateImport({ members: [], categories: [], sources: [], expenses: [{ id: '1' }] })).toBeNull();
+    });
+    test('rejects files that would break the app', () => {
+      expect(validateImport(null)).not.toBeNull();
+      expect(validateImport([])).not.toBeNull();
+      expect(validateImport({ expenses: null })).not.toBeNull();
+      expect(validateImport({ expenses: [{ title: 'no id' }] })).not.toBeNull();
+      expect(validateImport({ expenses: [], members: 'x' })).not.toBeNull();
     });
   });
 });
