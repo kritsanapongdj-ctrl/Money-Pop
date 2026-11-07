@@ -23,3 +23,8 @@ yarn-debug.log*
 yarn-error.log*
 
 .vercel
+
+# personal finance data dumps
+/backups
+backup_*.json
+backup_*.txt
