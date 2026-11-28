@@ -89,10 +89,19 @@ function loadDatabase() {
     } catch (e) {}
   }
 
-  // 2. Extract 232 expenses from Google Sheets "Expenses" tab
+  // 2. Extract expenses from Google Sheets
   try {
     const ss = SpreadsheetApp.getActiveSpreadsheet();
     if (ss) {
+      // The RawData sheet holds the latest full DB saved by the web app
+      // (including paid/pending status). It is authoritative when present;
+      // the "Expenses" tab is only the original seed data.
+      const saved = loadFromRawDataSheet(ss);
+      if (saved && saved.expenses && saved.expenses.length > 0) {
+        db = Object.assign(db, saved);
+        return db;
+      }
+
       // Force reload all expenses if missing or if cached with 0 amounts
       const hasZeroAmounts = db.expenses && db.expenses.length > 0 && db.expenses.every(e => !e.totalAmount || e.totalAmount === 0);
       if (!db.expenses || db.expenses.length === 0 || hasZeroAmounts) {
