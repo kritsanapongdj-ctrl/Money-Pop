@@ -1,5 +1,7 @@
 import { useState, useEffect, useMemo, useCallback } from 'react';
 import { GAS_URL } from '../constants/theme';
+import { onSnapshot, setDoc, deleteDoc, getDoc } from 'firebase/firestore';
+import { isFirebaseEnabled, ensureAuth, expensesCol, expenseDoc, metaDoc } from '../utils/firebase';
 import { filterOutExpense, isInstallmentExpense } from '../utils/expenseUtils';
 
 export function useMoneyPop() {
@@ -42,6 +44,7 @@ export function useMoneyPop() {
   }, []);
 
   const fetchData = useCallback(async (silent = false) => {
+    if (isFirebaseEnabled) return;
     if (!silent) setIsLoading(true);
     if (!GAS_URL) return;
     try {
@@ -86,11 +89,94 @@ export function useMoneyPop() {
     return () => window.removeEventListener('focus', onFocus);
   }, [fetchData]);
 
+  // Firestore realtime sync (one document per expense + one meta document)
+  useEffect(() => {
+    if (!isFirebaseEnabled) return undefined;
+    let unsubs = [];
+    let cancelled = false;
+    const latest = { expenses: null, meta: null };
+    const META_KEYS = ['members', 'categories', 'sources', 'savings'];
+
+    const push = () => {
+      if (latest.expenses === null || latest.meta === null) return;
+      setDbData((prev) => ({ ...prev, ...latest.meta, expenses: latest.expenses }));
+      setIsLoading(false);
+    };
+
+    // One-time import of the legacy Google Sheets data when Firestore is still empty
+    const seedFromLegacy = async () => {
+      if (!GAS_URL) return;
+      try {
+        const metaSnap = await getDoc(metaDoc());
+        if (metaSnap.exists()) return;
+        const res = await fetch(`${GAS_URL}?t=${Date.now()}`);
+        const data = await res.json();
+        if (!data) return;
+        const meta = {};
+        META_KEYS.forEach((k) => { if (data[k] !== undefined) meta[k] = data[k]; });
+        await setDoc(metaDoc(), meta);
+        await Promise.all((data.expenses || []).map((e) => setDoc(expenseDoc(e.id), e)));
+      } catch (err) {
+        console.error('Legacy import failed:', err);
+      }
+    };
+
+    ensureAuth().then(() => {
+      if (cancelled) return;
+      unsubs.push(onSnapshot(expensesCol(), (snap) => {
+        latest.expenses = snap.docs.map((d) => d.data());
+        push();
+      }, (err) => console.error('expenses listener:', err)));
+      unsubs.push(onSnapshot(metaDoc(), (snap) => {
+        if (!snap.exists() && !snap.metadata.fromCache) seedFromLegacy();
+        latest.meta = snap.exists() ? snap.data() : {};
+        push();
+      }, (err) => console.error('meta listener:', err)));
+    }).catch((err) => {
+      console.error('Firebase auth failed:', err);
+      setIsLoading(false);
+    });
+
+    return () => { cancelled = true; unsubs.forEach((u) => u()); };
+  }, []);
+
+  const updateDBFirestore = async (updated, prev) => {
+    setIsSyncing(true);
+    try {
+      await ensureAuth();
+      const ops = [];
+      if (updated.expenses !== prev.expenses) {
+        const oldById = new Map(prev.expenses.map((e) => [String(e.id), JSON.stringify(e)]));
+        const newIds = new Set();
+        updated.expenses.forEach((e) => {
+          const id = String(e.id);
+          newIds.add(id);
+          if (oldById.get(id) !== JSON.stringify(e)) ops.push(setDoc(expenseDoc(id), e));
+        });
+        prev.expenses.forEach((e) => {
+          if (!newIds.has(String(e.id))) ops.push(deleteDoc(expenseDoc(e.id)));
+        });
+      }
+      const meta = {};
+      ['members', 'categories', 'sources', 'savings'].forEach((k) => {
+        if (JSON.stringify(updated[k]) !== JSON.stringify(prev[k])) meta[k] = updated[k];
+      });
+      if (Object.keys(meta).length) ops.push(setDoc(metaDoc(), meta, { merge: true }));
+      await Promise.all(ops);
+    } catch (e) {
+      console.error('Failed to sync to Firestore:', e);
+      showToast('⚠️ บันทึกข้อมูลไม่สำเร็จ กรุณาลองใหม่');
+    } finally {
+      setIsSyncing(false);
+    }
+  };
+
   const updateDB = async (newDataFields) => {
     const updated = { ...dbData, ...newDataFields };
     setDbData(updated);
     localStorage.setItem("moneyPopDB", JSON.stringify(updated));
-    
+
+    if (isFirebaseEnabled) return updateDBFirestore(updated, dbData);
     if (!GAS_URL) return;
     setIsSyncing(true);
     try {
