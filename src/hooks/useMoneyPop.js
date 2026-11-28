@@ -1,7 +1,7 @@
 import { useState, useEffect, useMemo, useCallback } from 'react';
 import { GAS_URL } from '../constants/theme';
-import { onSnapshot, setDoc, deleteDoc, getDoc } from 'firebase/firestore';
-import { isFirebaseEnabled, ensureAuth, expensesCol, expenseDoc, metaDoc } from '../utils/firebase';
+import { onSnapshot, setDoc, deleteDoc, writeBatch } from 'firebase/firestore';
+import { isFirebaseEnabled, ensureAuth, expensesCol, expenseDoc, metaDoc, db as firestoreDb } from '../utils/firebase';
 import { filterOutExpense, isInstallmentExpense } from '../utils/expenseUtils';
 
 export function useMoneyPop() {
@@ -103,21 +103,54 @@ export function useMoneyPop() {
       setIsLoading(false);
     };
 
-    // One-time import of the legacy Google Sheets data when Firestore is still empty
-    const seedFromLegacy = async () => {
-      if (!GAS_URL) return;
+    // One-time import of legacy data. Meta and expenses are seeded independently,
+    // so a partial/failed earlier import can be repaired on the next load.
+    // Sources: the Google Apps Script backend first, then this device's cached copy.
+    let seeding = false;
+    const loadLegacy = async () => {
+      let data = null;
+      if (GAS_URL) {
+        try {
+          const res = await fetch(`${GAS_URL}?t=${Date.now()}`);
+          data = await res.json();
+        } catch (err) {
+          console.error('Legacy fetch failed:', err);
+        }
+      }
+      if (!data || !data.expenses || data.expenses.length === 0) {
+        try {
+          const local = JSON.parse(localStorage.getItem('moneyPopDB') || 'null');
+          if (local && local.expenses && local.expenses.length > 0) data = local;
+        } catch (err) { /* ignore */ }
+      }
+      return data;
+    };
+
+    const seedLegacy = async ({ needMeta, needExpenses }) => {
+      if (seeding) return;
+      seeding = true;
       try {
-        const metaSnap = await getDoc(metaDoc());
-        if (metaSnap.exists()) return;
-        const res = await fetch(`${GAS_URL}?t=${Date.now()}`);
-        const data = await res.json();
+        const data = await loadLegacy();
         if (!data) return;
-        const meta = {};
-        META_KEYS.forEach((k) => { if (data[k] !== undefined) meta[k] = data[k]; });
-        await setDoc(metaDoc(), meta);
-        await Promise.all((data.expenses || []).map((e) => setDoc(expenseDoc(e.id), e)));
+        if (needMeta) {
+          const meta = {};
+          META_KEYS.forEach((k) => { if (data[k] !== undefined) meta[k] = data[k]; });
+          await setDoc(metaDoc(), meta, { merge: true });
+        }
+        if (needExpenses && data.expenses && data.expenses.length > 0) {
+          for (let i = 0; i < data.expenses.length; i += 400) {
+            const batch = writeBatch(firestoreDb);
+            data.expenses.slice(i, i + 400).forEach((e) => {
+              batch.set(expenseDoc(e.id), JSON.parse(JSON.stringify(e)));
+            });
+            await batch.commit();
+          }
+          console.info(`Imported ${data.expenses.length} expenses into Firestore`);
+        }
       } catch (err) {
         console.error('Legacy import failed:', err);
+      } finally {
+        seeding = false;
       }
     };
 
@@ -125,10 +158,11 @@ export function useMoneyPop() {
       if (cancelled) return;
       unsubs.push(onSnapshot(expensesCol(), (snap) => {
         latest.expenses = snap.docs.map((d) => d.data());
+        if (snap.empty && !snap.metadata.fromCache) seedLegacy({ needMeta: false, needExpenses: true });
         push();
       }, (err) => console.error('expenses listener:', err)));
       unsubs.push(onSnapshot(metaDoc(), (snap) => {
-        if (!snap.exists() && !snap.metadata.fromCache) seedFromLegacy();
+        if (!snap.exists() && !snap.metadata.fromCache) seedLegacy({ needMeta: true, needExpenses: false });
         latest.meta = snap.exists() ? snap.data() : {};
         push();
       }, (err) => console.error('meta listener:', err)));
