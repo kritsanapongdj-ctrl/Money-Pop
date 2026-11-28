@@ -4,13 +4,14 @@ import { getAuth, signInAnonymously, onAuthStateChanged } from 'firebase/auth';
 
 // Firebase web config is public by design; access is controlled by firestore.rules.
 // Provide it through REACT_APP_FIREBASE_* env vars (see .env.example).
+// Public web config (same approach as Taskflow). Env vars override these defaults.
 const config = {
-  apiKey: process.env.REACT_APP_FIREBASE_API_KEY,
-  authDomain: process.env.REACT_APP_FIREBASE_AUTH_DOMAIN,
-  projectId: process.env.REACT_APP_FIREBASE_PROJECT_ID,
-  storageBucket: process.env.REACT_APP_FIREBASE_STORAGE_BUCKET,
-  messagingSenderId: process.env.REACT_APP_FIREBASE_MESSAGING_SENDER_ID,
-  appId: process.env.REACT_APP_FIREBASE_APP_ID,
+  apiKey: process.env.REACT_APP_FIREBASE_API_KEY || 'AIzaSyBzheFmJxRaXAS-x_NxATO-C0b4mEof3QU',
+  authDomain: process.env.REACT_APP_FIREBASE_AUTH_DOMAIN || 'money-pop-family.firebaseapp.com',
+  projectId: process.env.REACT_APP_FIREBASE_PROJECT_ID || 'money-pop-family',
+  storageBucket: process.env.REACT_APP_FIREBASE_STORAGE_BUCKET || 'money-pop-family.firebasestorage.app',
+  messagingSenderId: process.env.REACT_APP_FIREBASE_MESSAGING_SENDER_ID || '1009318556682',
+  appId: process.env.REACT_APP_FIREBASE_APP_ID || '1:1009318556682:web:84d4d7078e1e00d16d9bf3',
 };
 
 export const isFirebaseEnabled = Boolean(config.apiKey && config.projectId);
