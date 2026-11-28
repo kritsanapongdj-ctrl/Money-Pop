@@ -1,5 +1,6 @@
 import React from 'react';
 import { X } from 'lucide-react';
+import Dialog from '../common/Dialog';
 import { explainExpense } from '../../utils/expenseUtils';
 
 export default function ExpenseDetailModal({ expense, members, expenses, onClose, onEdit }) {
@@ -8,27 +9,22 @@ export default function ExpenseDetailModal({ expense, members, expenses, onClose
   const hasNote = Boolean(expense.note);
 
   return (
-    <div
-      className="fixed inset-0 bg-[#12161A]/70 backdrop-blur-sm z-50 flex items-end sm:items-center justify-center p-4 animate-fadeIn modal-contain"
-      onClick={onClose}
+    <Dialog
+      onClose={onClose}
+      closeOnBackdrop
+      labelledBy="expense-detail-title"
+      className="bg-white border-2 border-[#12161A] shadow-[8px_8px_0px_#12161A] w-full max-w-md rounded-2xl p-5 max-h-[90dvh] overflow-y-auto"
     >
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="expense-detail-title"
-        onClick={(e) => e.stopPropagation()}
-        className="bg-white border-2 border-[#12161A] shadow-[8px_8px_0px_#12161A] w-full max-w-md rounded-2xl p-5"
-      >
         <div className="flex justify-between items-start mb-3 pb-3 border-b-2 border-slate-100">
           <div className="min-w-0">
-            <span className="text-[10px] font-black tracking-widest text-[#2554FF] uppercase">ทำไมยอดนี้?</span>
-            <h2 id="expense-detail-title" className="text-lg font-black text-[#12161A] truncate">{expense.title}</h2>
+            <h2 id="expense-detail-title" className="text-lg font-black text-[#12161A]">ทำไมยอดนี้?</h2>
+            <p className="text-sm font-semibold text-slate-600 truncate">{expense.title}</p>
           </div>
           <button
             type="button"
             onClick={onClose}
             aria-label="ปิดหน้าต่าง"
-            className="w-9 h-9 shrink-0 rounded-lg bg-slate-100 hover:bg-slate-200 border border-[#12161A] flex items-center justify-center cursor-pointer"
+            className="w-12 h-12 shrink-0 rounded-lg bg-slate-100 hover:bg-slate-200 border border-[#12161A] flex items-center justify-center cursor-pointer"
           >
             <X size={18} aria-hidden="true" />
           </button>
@@ -49,7 +45,6 @@ export default function ExpenseDetailModal({ expense, members, expenses, onClose
         >
           {hasNote ? 'แก้ไขบิล' : 'เพิ่มเหตุผลให้บิลนี้'}
         </button>
-      </div>
-    </div>
+    </Dialog>
   );
 }
