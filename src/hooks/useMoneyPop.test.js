@@ -21,7 +21,6 @@ const deferred = () => {
 describe('useMoneyPop sync', () => {
   beforeEach(() => {
     localStorage.clear();
-    window.confirm = jest.fn(() => true);
   });
 
   test('a GET that was in flight during a delete does not bring the item back', async () => {
@@ -39,6 +38,7 @@ describe('useMoneyPop sync', () => {
     let pendingFetch;
     act(() => { pendingFetch = result.current.fetchData(true); });
     act(() => { result.current.deleteExpense(seed.expenses[1]); });
+    act(() => { result.current.answerConfirm(true); });
     expect(result.current.dbData.expenses.map((e) => e.id)).toEqual(['1']);
 
     await act(async () => {
@@ -64,7 +64,9 @@ describe('useMoneyPop sync', () => {
     await waitFor(() => expect(result.current.dbData.expenses).toHaveLength(2));
 
     act(() => { result.current.deleteExpense(seed.expenses[1]); });
+    act(() => { result.current.answerConfirm(true); });
     act(() => { result.current.deleteExpense(seed.expenses[0]); });
+    act(() => { result.current.answerConfirm(true); });
     await waitFor(() => expect(posts).toEqual([['2']]));
 
     await act(async () => { firstPost.resolve(jsonRes({ success: true })); });
@@ -85,6 +87,7 @@ describe('useMoneyPop sync', () => {
     const { result } = renderHook(() => useMoneyPop());
     await waitFor(() => expect(result.current.dbData.expenses).toHaveLength(2));
     act(() => { result.current.deleteExpense(seed.expenses[1]); });
+    act(() => { result.current.answerConfirm(true); });
     await waitFor(() => expect(sent).toBeDefined());
 
     expect(sent.key).toBe('secret');
@@ -116,7 +119,26 @@ describe('useMoneyPop sync', () => {
     expect(remainder.paymentType).toBe('normal');
 
     act(() => { result.current.deleteExpense(remainder); });
+    act(() => { result.current.answerConfirm(true); });
     expect(result.current.dbData.expenses.map((e) => e.id).sort()).toEqual(['g1-1', 'g1-2']);
+  });
+
+  test('answering no to the delete question keeps the bill and saves nothing', async () => {
+    const posts = [];
+    global.fetch = jest.fn((url, opts) => {
+      if (opts && opts.method === 'POST') posts.push(opts.body);
+      return Promise.resolve(jsonRes(seed));
+    });
+    const { result } = renderHook(() => useMoneyPop());
+    await waitFor(() => expect(result.current.dbData.expenses).toHaveLength(2));
+
+    act(() => { result.current.deleteExpense(seed.expenses[0]); });
+    expect(result.current.confirmDialog.message).toContain('keep');
+    act(() => { result.current.answerConfirm(false); });
+
+    expect(result.current.confirmDialog).toBeNull();
+    expect(result.current.dbData.expenses).toHaveLength(2);
+    expect(posts).toHaveLength(0);
   });
 
   test('an old unpaid bill rolls over into later months', async () => {
@@ -138,8 +160,7 @@ describe('useMoneyPop sync', () => {
     };
 
     beforeEach(() => {
-      window.alert = jest.fn();
-      URL.createObjectURL = jest.fn(() => 'blob:x');
+        URL.createObjectURL = jest.fn(() => 'blob:x');
       URL.revokeObjectURL = jest.fn();
       jest.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
     });
@@ -155,9 +176,9 @@ describe('useMoneyPop sync', () => {
       await waitFor(() => expect(result.current.dbData.expenses).toHaveLength(2));
 
       act(() => { result.current.handleImportData(importFile('{"expenses": null}')); });
-      await waitFor(() => expect(window.alert).toHaveBeenCalled());
+      await waitFor(() => expect(result.current.toast).toContain('นำเข้าไม่ได้'));
 
-      expect(window.confirm).not.toHaveBeenCalled();
+      expect(result.current.confirmDialog).toBeNull();
       expect(posts).toHaveLength(0);
       expect(result.current.dbData.expenses).toHaveLength(2);
     });
@@ -169,6 +190,8 @@ describe('useMoneyPop sync', () => {
 
       const incoming = { ...seed, expenses: [{ id: '7', title: 'imported', month: '2026-11', totalAmount: 1, payerType: 'single', status: 'pending' }] };
       act(() => { result.current.handleImportData(importFile(JSON.stringify(incoming))); });
+      await waitFor(() => expect(result.current.confirmDialog).not.toBeNull());
+      act(() => { result.current.answerConfirm(true); });
       await waitFor(() => expect(result.current.dbData.expenses.map((e) => e.id)).toEqual(['7']));
 
       expect(HTMLAnchorElement.prototype.click).toHaveBeenCalledTimes(1);

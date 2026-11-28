@@ -18,7 +18,7 @@ export default function Settings({ dbData, updateDB, onExportData, onImportData 
       {/* Backup & Restore Card */}
       <div className="bg-white border-2 border-[#12161A] shadow-[3px_3px_0px_#12161A] rounded-2xl p-4">
         <div className="flex items-center gap-2 mb-3 pb-2 border-b-2 border-slate-100">
-          <div className="w-6 h-6 rounded-md bg-[#059669]/10 text-[#059669] border border-[#12161A] flex items-center justify-center">
+          <div className="w-6 h-6 rounded-md bg-[#059669]/10 text-[#047857] border border-[#12161A] flex items-center justify-center">
             <ShieldCheck size={14} />
           </div>
           <h3 className="text-xs font-black uppercase tracking-wider text-[#12161A]">
@@ -37,13 +37,13 @@ export default function Settings({ dbData, updateDB, onExportData, onImportData 
           </button>
           
           <label className="flex flex-col items-center justify-center bg-white hover:bg-slate-50 p-3 rounded-xl border-2 border-[#12161A] text-[#12161A] shadow-[2.5px_2.5px_0px_#12161A] active:translate-x-[1px] active:translate-y-[1px] active:shadow-none transition cursor-pointer">
-            <Upload size={20} className="mb-1 text-[#059669]" />
+            <Upload size={20} className="mb-1 text-[#047857]" />
             <span className="text-xs font-black">นำเข้าไฟล์ข้อมูล</span>
             <input type="file" accept=".json" onChange={onImportData} className="hidden" />
           </label>
         </div>
         
-        <p className="text-[10px] text-slate-500 font-semibold mt-3 text-center leading-normal">
+        <p className="text-xs text-slate-600 font-semibold mt-3 text-center leading-normal">
           แนะนำให้ดาวน์โหลดไฟล์สำรองข้อมูล (.json) สม่ำเสมอเพื่อความปลอดภัยของข้อมูล
         </p>
       </div>

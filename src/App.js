@@ -18,6 +18,7 @@ import PartialPayModal from './components/modals/PartialPayModal';
 import ExpenseDetailModal from './components/modals/ExpenseDetailModal';
 import ReceiptModal from './components/modals/ReceiptModal';
 import UserSelectModal from './components/modals/UserSelectModal';
+import ConfirmDialog from './components/modals/ConfirmDialog';
 
 export default function App() {
   const [tab, setTab] = useState('dashboard');
@@ -46,6 +47,8 @@ export default function App() {
     setShowUserModal,
     toast,
     showToast,
+    confirmDialog,
+    answerConfirm,
     fetchData,
     updateDB,
     deleteExpense,
@@ -68,7 +71,7 @@ export default function App() {
             <span className="font-mono font-black text-2xl">฿</span>
           </div>
           <p className="font-black text-lg text-[#12161A] tracking-tight">กำลังเปิดตู้เซฟข้อมูล…</p>
-          <p className="text-xs text-slate-500 mt-1 font-semibold">Money-Pop Vault • Gen-Y Fintech</p>
+          <p className="text-xs text-slate-600 mt-1 font-semibold">Money-Pop Vault • Gen-Y Fintech</p>
         </div>
       </div>
     );
@@ -97,7 +100,7 @@ export default function App() {
                   aria-label="เลือกรอบเดือนที่ต้องการดู"
                   value={filters.month} 
                   onChange={(e) => setFilters({ ...filters, month: e.target.value })} 
-                  className="w-full bg-white border-2 border-[#12161A] text-[#12161A] font-bold rounded-xl px-2 py-1.5 text-xs shadow-[2px_2px_0px_#12161A] focus:outline-none focus:ring-2 focus:ring-[#2554FF] transition-all" 
+                  className="w-full bg-white border-2 border-[#12161A] text-[#12161A] font-bold rounded-xl px-2 min-h-[48px] text-sm shadow-[2px_2px_0px_#12161A] focus:outline-none focus:ring-2 focus:ring-[#2554FF] transition-all" 
                 />
               </div>
               <div className="flex-1 min-w-0">
@@ -105,7 +108,7 @@ export default function App() {
                   aria-label="กรองตามผู้ชำระ"
                   value={filters.payer} 
                   onChange={(e) => setFilters({ ...filters, payer: e.target.value })} 
-                  className="w-full bg-white border-2 border-[#12161A] text-[#12161A] font-bold rounded-xl px-1.5 py-1.5 text-xs shadow-[2px_2px_0px_#12161A] focus:outline-none focus:ring-2 focus:ring-[#2554FF] transition-all truncate"
+                  className="w-full bg-white border-2 border-[#12161A] text-[#12161A] font-bold rounded-xl px-1.5 min-h-[48px] text-sm shadow-[2px_2px_0px_#12161A] focus:outline-none focus:ring-2 focus:ring-[#2554FF] transition-all truncate"
                 >
                   <option value="">👤 ทุกคน</option>
                   {dbData.members.map((m) => (
@@ -118,7 +121,7 @@ export default function App() {
                   aria-label="กรองตามหมวดหมู่"
                   value={filters.category} 
                   onChange={(e) => setFilters({ ...filters, category: e.target.value })} 
-                  className="w-full bg-white border-2 border-[#12161A] text-[#12161A] font-bold rounded-xl px-1.5 py-1.5 text-xs shadow-[2px_2px_0px_#12161A] focus:outline-none focus:ring-2 focus:ring-[#2554FF] transition-all truncate"
+                  className="w-full bg-white border-2 border-[#12161A] text-[#12161A] font-bold rounded-xl px-1.5 min-h-[48px] text-sm shadow-[2px_2px_0px_#12161A] focus:outline-none focus:ring-2 focus:ring-[#2554FF] transition-all truncate"
                 >
                   <option value="">📁 ทุกหมวด</option>
                   {dbData.categories.map((c) => (
@@ -236,6 +239,8 @@ export default function App() {
         onSelectUser={handleSelectUser} 
         onClose={() => setShowUserModal(false)} 
       />
+
+      <ConfirmDialog dialog={confirmDialog} onAnswer={answerConfirm} />
 
       {/* Global Toast */}
       <Toast message={toast} />
