@@ -58,3 +58,44 @@ export const filterOutExpense = (expenses, targetExp) => {
     return true;
   });
 };
+
+const num = (n) => (parseFloat(n) || 0).toLocaleString('th-TH', { maximumFractionDigits: 2 });
+
+const addMonths = (ym, n) => {
+  const [y, m] = ym.split('-').map(Number);
+  const t = y * 12 + (m - 1) + n;
+  return `${Math.floor(t / 12)}-${String((t % 12) + 1).padStart(2, '0')}`;
+};
+
+/**
+ * Plain-Thai lines that answer "why is this bill like this?" using only what is already stored.
+ */
+export const explainExpense = (exp, { members = [], expenses = [] } = {}) => {
+  if (!exp) return [];
+  const name = (id) => members.find((m) => String(m.id) === String(id))?.name || 'ไม่ระบุ';
+  const lines = [];
+
+  if (isInstallmentExpense(exp) && exp.installmentMonths) {
+    const n = parseInt(exp.installmentMonths, 10);
+    const i = parseInt(exp.currentInstallment, 10) || 1;
+    const monthly = parseFloat(exp.totalAmount) || 0;
+    const full = parseFloat(exp.fullTotalAmount) || monthly * n;
+    lines.push(`ยอดเต็ม ${num(full)} ÷ ${n} งวด = ${num(monthly)}/งวด`);
+    lines.push(`งวดที่ ${i} จาก ${n}${exp.month ? ` · งวดสุดท้ายเดือน ${addMonths(exp.month, n - i)}` : ''}`);
+    const gid = getExpenseGroupId(exp);
+    const left = expenses.filter((x) => getExpenseGroupId(x) === gid && x.status !== 'paid');
+    if (left.length) {
+      lines.push(`ยังไม่จ่ายอีก ${left.length} งวด รวม ${num(left.reduce((s, x) => s + (parseFloat(x.totalAmount) || 0), 0))}`);
+    }
+  }
+
+  if (exp.payerType === 'split' && exp.splitDetails) {
+    const parts = Object.entries(exp.splitDetails).map(([id, d]) => `${name(id)} ${num(d.amount)}`);
+    lines.push(`หาร ${parts.length} คน: ${parts.join(' · ')}`);
+  } else {
+    lines.push(`ผู้จ่าย: ${name(exp.payerId)} (จ่ายคนเดียว)`);
+  }
+
+  lines.push(exp.note ? `เหตุผล: ${exp.note}` : 'ยังไม่ได้จดเหตุผล — กดแก้ไขเพื่อเพิ่มโน้ต');
+  return lines;
+};

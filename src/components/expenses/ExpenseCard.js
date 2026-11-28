@@ -1,5 +1,5 @@
 import React from 'react';
-import { Edit2, Trash2, CheckCircle2, Clock } from 'lucide-react';
+import { Edit2, Trash2, CheckCircle2, Clock, Info } from 'lucide-react';
 import { formatCurrency } from '../../utils/currency';
 import { getIconForCategory } from '../../utils/icons';
 
@@ -13,7 +13,8 @@ export default function ExpenseCard({
   onUndoPay,
   onPartialPay,
   onEdit,
-  onDelete
+  onDelete,
+  onDetail
 }) {
   const cat = categories.find((c) => String(c.id) === String(expense.categoryId));
   let amt = parseFloat(expense.totalAmount) || 0;
@@ -161,9 +162,19 @@ export default function ExpenseCard({
             </button>
           )}
 
-          <button 
+          <button
             type="button"
-            onClick={(ev) => { ev.stopPropagation(); onEdit(expense); }} 
+            onClick={(ev) => { ev.stopPropagation(); onDetail(expense); }}
+            aria-label={`ดูเหตุผลบิล ${expense.title}`}
+            title="ทำไมยอดนี้?"
+            className={`w-7 h-7 rounded-lg border border-[#12161A] shadow-[1px_1px_0px_#12161A] flex items-center justify-center transition cursor-pointer focus-visible:ring-2 focus-visible:ring-[#2554FF] ${expense.note ? 'bg-[#EEF2FF] text-[#2554FF]' : 'bg-white text-slate-500'}`}
+          >
+            <Info size={13} aria-hidden="true" />
+          </button>
+
+          <button
+            type="button"
+            onClick={(ev) => { ev.stopPropagation(); onEdit(expense); }}
             aria-label={`แก้ไขบิล ${expense.title}`}
             className="w-7 h-7 rounded-lg bg-white hover:bg-slate-100 border border-[#12161A] shadow-[1px_1px_0px_#12161A] flex items-center justify-center text-slate-700 transition cursor-pointer focus-visible:ring-2 focus-visible:ring-[#2554FF] active:translate-x-[0.5px] active:translate-y-[0.5px]"
             title="แก้ไขบิล"
