@@ -53,7 +53,7 @@ export default function ReceiptModal({
         </div>
 
         {/* Items List */}
-        <div className="space-y-2.5 max-h-[35vh] overflow-y-auto custom-scrollbar pr-1">
+        <div className="space-y-2.5 max-h-[35dvh] overflow-y-auto custom-scrollbar pr-1">
           {(receiptModal.items || []).map((item, idx) => (
             <div key={idx} className="flex justify-between items-start text-sm">
               <span className="font-bold text-slate-700 pr-3 text-xs leading-snug">{item.title}</span>
