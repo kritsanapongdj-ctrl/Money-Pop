@@ -394,7 +394,7 @@ export default function ExpenseFormModal({
                   onChange={() => setFormData({ ...formData, payerType: 'split' })}
                   className="mr-2 accent-[#2554FF] w-4 h-4 cursor-pointer"
                 />
-                หารกัน (Split)
+                หารกัน
               </label>
             </div>
             {formData.payerType === 'single' ? (

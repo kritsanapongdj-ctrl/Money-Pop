@@ -33,7 +33,7 @@ export default function PartialPayModal({
           </div>
           <div>
             <h3 id="partial-pay-title" className="text-base font-black text-[#12161A]">
-              แบ่งจ่ายยอดบิล (Partial Pay)
+              แบ่งจ่ายยอดบิล
             </h3>
             <p className="text-xs text-slate-600 font-medium">ยอดคงเหลือจะถูกตัดเป็นบิลใหม่</p>
           </div>

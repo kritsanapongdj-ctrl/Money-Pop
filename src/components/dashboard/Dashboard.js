@@ -1,7 +1,7 @@
 import React, { useState, useMemo } from 'react';
 import {
   ResponsiveContainer, BarChart, Bar, XAxis, YAxis,
-  Tooltip as RechartsTooltip, Cell, PieChart, Pie, Legend
+  Tooltip as RechartsTooltip, Cell, PieChart, Pie, Legend, LabelList
 } from 'recharts';
 import { Eye, EyeOff, CheckCircle2, Clock3, TrendingUp, PieChart as PieIcon, BarChart3 } from 'lucide-react';
 import { theme } from '../../constants/theme';
@@ -77,9 +77,9 @@ export default function Dashboard({ filteredExps, categories, members, filters }
 
   return (
     <div className="px-4 sm:px-0 space-y-4">
-      {/* K-Plus & UOB TMRW Inspired Hero Tile */}
+      {/* Month total */}
       <div className="bg-white border-2 border-[#12161A] shadow-[4px_4px_0px_#12161A] rounded-2xl p-5 relative overflow-hidden">
-        {/* Top bar with Eyeball Toggle (K-Plus style) */}
+        {/* Title and hide-amount toggle */}
         <div className="flex justify-between items-center mb-2">
           <div className="flex items-center gap-1.5">
             <span className="w-2.5 h-2.5 rounded-full bg-[#2554FF] border border-[#12161A]" />
@@ -106,7 +106,7 @@ export default function Dashboard({ filteredExps, categories, members, filters }
           </h2>
         </div>
 
-        {/* UOB TMRW Style Progress Track */}
+        {/* Paid progress */}
         <div className="mb-4 bg-[#F5F6F0] border-2 border-[#12161A] rounded-xl p-3">
           <div className="flex justify-between items-center text-xs font-bold mb-1.5">
             <span className="flex items-center gap-1 text-[#12161A]">
@@ -125,9 +125,9 @@ export default function Dashboard({ filteredExps, categories, members, filters }
           </div>
         </div>
 
-        {/* SCB EASY Segmented Balance Tiles */}
+        {/* Paid / pending split */}
         <div className="grid grid-cols-2 gap-3">
-          <div className="bg-[#ECFDF5] border-2 border-[#12161A] shadow-[2px_2px_0px_#12161A] p-3 rounded-xl">
+          <div className="bg-[#ECFDF5] border-2 border-[#12161A] p-3 rounded-xl">
             <div className="flex items-center gap-1.5 mb-1">
               <CheckCircle2 size={14} className="text-[#047857]" />
               <span className="text-xs font-bold text-[#065F46]">ชำระแล้ว</span>
@@ -137,7 +137,7 @@ export default function Dashboard({ filteredExps, categories, members, filters }
             </p>
           </div>
 
-          <div className="bg-[#FFFBEB] border-2 border-[#12161A] shadow-[2px_2px_0px_#12161A] p-3 rounded-xl">
+          <div className="bg-[#FFFBEB] border-2 border-[#12161A] p-3 rounded-xl">
             <div className="flex items-center gap-1.5 mb-1">
               <Clock3 size={14} className="text-[#B45309]" />
               <span className="text-xs font-bold text-[#92400E]">รอชำระ</span>
@@ -169,7 +169,7 @@ export default function Dashboard({ filteredExps, categories, members, filters }
               </div>
             ) : (
               <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={categoryData} layout="vertical" margin={{ left: 10, right: 10 }}>
+                <BarChart data={categoryData} layout="vertical" margin={{ left: 10, right: 72 }}>
                   <XAxis type="number" hide />
                   <YAxis dataKey="n" type="category" width={80} tick={{ fontSize: 12, fill: '#12161A', fontWeight: 600 }} />
                   <RechartsTooltip
@@ -194,6 +194,7 @@ export default function Dashboard({ filteredExps, categories, members, filters }
                         strokeWidth={1.5}
                       />
                     ))}
+                    <LabelList dataKey="v" position="right" formatter={(v) => formatCurrency(v)} style={{ fontSize: 12, fontWeight: 700, fill: '#12161A' }} />
                   </Bar>
                 </BarChart>
               </ResponsiveContainer>
@@ -247,7 +248,7 @@ export default function Dashboard({ filteredExps, categories, members, filters }
                       formatter={(v) => formatCurrency(v)}
                     />
                     <Legend
-                      iconType="circle"
+                      iconType="circle" formatter={(name, entry) => `${name} ${formatCurrency(entry.payload.v)}`}
                       wrapperStyle={{ fontSize: '12px', color: '#12161A', fontWeight: 600 }}
                     />
                   </PieChart>

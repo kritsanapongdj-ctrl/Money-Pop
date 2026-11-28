@@ -4,6 +4,8 @@ import { onSnapshot, setDoc, deleteDoc, writeBatch } from 'firebase/firestore';
 import { isFirebaseEnabled, ensureAuth, expensesCol, expenseDoc, metaDoc, db as firestoreDb } from '../utils/firebase';
 import { filterOutExpense, isInstallmentExpense } from '../utils/expenseUtils';
 
+const FILTERS_STORAGE = 'moneyPopFilters';
+
 export function useMoneyPop() {
   const [dbData, setDbData] = useState({ 
     expenses: [], 
@@ -15,10 +17,11 @@ export function useMoneyPop() {
   
   const [isLoading, setIsLoading] = useState(true);
   const [isSyncing, setIsSyncing] = useState(false);
-  const [filters, setFilters] = useState({ 
-    month: new Date().toISOString().slice(0, 7), 
-    payer: '', 
-    category: '' 
+  // Month always opens on the current month; who/what you were looking at is remembered.
+  const [filters, setFilters] = useState(() => {
+    let saved = {};
+    try { saved = JSON.parse(localStorage.getItem(FILTERS_STORAGE)) || {}; } catch (e) { /* ignore */ }
+    return { month: new Date().toISOString().slice(0, 7), payer: saved.payer || '', category: saved.category || '' };
   });
   
   const [selectedForPay, setSelectedForPay] = useState({});
@@ -37,6 +40,20 @@ export function useMoneyPop() {
   const [showUserModal, setShowUserModal] = useState(!localStorage.getItem('moneyPopUser'));
   const [expenseTab, setExpenseTab] = useState('pending');
   const [toast, setToast] = useState('');
+
+  useEffect(() => {
+    localStorage.setItem(FILTERS_STORAGE, JSON.stringify({ payer: filters.payer, category: filters.category }));
+  }, [filters.payer, filters.category]);
+
+  // A remembered member or category that no longer exists would silently hide every bill.
+  const { members, categories } = dbData;
+  useEffect(() => {
+    setFilters((f) => {
+      const payer = f.payer && members.length && !members.some((m) => String(m.id) === f.payer) ? '' : f.payer;
+      const category = f.category && categories.length && !categories.some((c) => String(c.id) === f.category) ? '' : f.category;
+      return payer === f.payer && category === f.category ? f : { ...f, payer, category };
+    });
+  }, [members, categories]);
 
   // In-app replacement for window.confirm: callers describe what to ask and what to do on "yes".
   const [confirmDialog, setConfirmDialog] = useState(null);
