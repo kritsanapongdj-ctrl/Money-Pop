@@ -1,5 +1,5 @@
 import React from 'react';
-import { Edit2, Trash2, CheckCircle2, Clock } from 'lucide-react';
+import { Edit2, Trash2, CheckCircle2, Clock, Info } from 'lucide-react';
 import { formatCurrency } from '../../utils/currency';
 import { getIconForCategory } from '../../utils/icons';
 
@@ -13,7 +13,8 @@ export default function ExpenseCard({
   onUndoPay,
   onPartialPay,
   onEdit,
-  onDelete
+  onDelete,
+  onDetail
 }) {
   const cat = categories.find((c) => String(c.id) === String(expense.categoryId));
   let amt = parseFloat(expense.totalAmount) || 0;
@@ -43,17 +44,17 @@ export default function ExpenseCard({
     : members.find((m) => String(m.id) === String(expense.payerId))?.name;
 
   return (
-    <div 
+    <div
       className={`rounded-2xl p-3 sm:p-3.5 flex flex-col gap-2.5 transition-all overflow-hidden ${
-        isPaid 
-          ? 'bg-[#FAFBF9] border-2 border-slate-300 shadow-[1.5px_1.5px_0px_#94A3B8] opacity-75' 
-          : isSelected 
-            ? 'bg-[#EEF2FF] border-2 border-[#2554FF] shadow-[4px_4px_0px_#2554FF]' 
+        isPaid
+          ? 'bg-[#FAFBF9] border-2 border-slate-300 shadow-[1.5px_1.5px_0px_#94A3B8]'
+          : isSelected
+            ? 'bg-[#EEF2FF] border-2 border-[#2554FF] shadow-[4px_4px_0px_#2554FF]'
             : 'bg-white border-2 border-[#12161A] shadow-[3px_3px_0px_#12161A] hover:shadow-[4.5px_4.5px_0px_#12161A]'
       }`}
     >
       {/* Top Row: Clickable for selection (Checkbox + Icon + Title + Amount) */}
-      <div 
+      <div
         role={st !== 'paid' ? "button" : undefined}
         tabIndex={st !== 'paid' ? 0 : undefined}
         aria-label={st !== 'paid' ? `เลือกชำระบิล ${expense.title}` : undefined}
@@ -64,20 +65,20 @@ export default function ExpenseCard({
           }
         }}
         onClick={() => { if (st !== 'paid') onTogglePay(expense); }}
-        className="flex items-center justify-between gap-2.5 cursor-pointer select-none focus-visible:ring-2 focus-visible:ring-[#2554FF] rounded-xl"
+        className="flex items-center justify-between gap-2.5 min-h-[48px] cursor-pointer select-none focus-visible:ring-2 focus-visible:ring-[#2554FF] rounded-xl"
       >
         {/* Left: Checkbox + Icon + Title/Details */}
         <div className="flex items-center gap-2.5 min-w-0 flex-1">
           {st !== 'paid' && (
-            <input 
-              type="checkbox" 
-              checked={isSelected} 
-              readOnly 
+            <input
+              type="checkbox"
+              checked={isSelected}
+              readOnly
               aria-label={`เลือกชำระ ${expense.title}`}
-              className="w-5 h-5 accent-[#2554FF] rounded border-2 border-[#12161A] cursor-pointer pointer-events-none shrink-0" 
+              className="w-5 h-5 accent-[#2554FF] rounded border-2 border-[#12161A] cursor-pointer pointer-events-none shrink-0"
             />
           )}
-          
+
           {/* Category Icon */}
           <div className={`w-9 h-9 sm:w-10 sm:h-10 rounded-xl border-2 border-[#12161A] flex items-center justify-center shrink-0 shadow-[1.5px_1.5px_0px_#12161A] ${
             isPaid ? 'bg-slate-200 text-slate-600' : 'bg-[#F5F6F0] text-[#12161A]'
@@ -88,16 +89,16 @@ export default function ExpenseCard({
           {/* Title & Category/Payer */}
           <div className="min-w-0 flex-1">
             <h3 className={`font-black text-sm truncate flex items-center gap-1.5 ${
-              isPaid ? 'line-through text-slate-400' : 'text-[#12161A]'
+              isPaid ? 'text-slate-600' : 'text-[#12161A]'
             }`}>
               <span className="truncate">{expense.title}</span>
               {expense.paymentType === 'installment' && (
-                <span className="text-[10px] bg-[#EEF2FF] text-[#2554FF] border border-[#12161A] px-1.5 py-0.2 rounded font-mono font-bold shrink-0">
+                <span className="text-xs bg-[#EEF2FF] text-[#2554FF] border border-[#12161A] px-1.5 py-0.2 rounded font-mono font-bold shrink-0">
                   งวด {expense.currentInstallment}/{expense.installmentMonths}
                 </span>
               )}
             </h3>
-            <p className="text-[11px] text-slate-500 font-semibold truncate mt-0.5">
+            <p className="text-xs text-slate-600 font-semibold truncate mt-0.5">
               {cat?.name || 'ทั่วไป'} • <span className="text-slate-700 font-bold">{payerText || 'ไม่ระบุ'}</span>
             </p>
           </div>
@@ -106,7 +107,7 @@ export default function ExpenseCard({
         {/* Right: Amount (Always fully visible & unclipped) */}
         <div className="text-right shrink-0">
           <span className={`font-mono font-black text-base sm:text-lg tabular-nums whitespace-nowrap ${
-            isPaid ? 'text-slate-400 line-through' : 'text-[#12161A]'
+            isPaid ? 'text-slate-700' : 'text-[#12161A]'
           }`}>
             {formatCurrency(amt)}
           </span>
@@ -118,67 +119,77 @@ export default function ExpenseCard({
         {/* Left: Status Badge & Overdue Badges */}
         <div className="flex items-center gap-1.5 flex-wrap">
           {isPaid ? (
-            <span className="text-[10px] text-[#065F46] font-bold bg-[#D1FAE5] px-2 py-0.5 rounded-md border border-[#059669] flex items-center gap-0.5">
+            <span className="text-xs text-[#065F46] font-bold bg-[#D1FAE5] px-2 py-0.5 rounded-md border border-[#059669] flex items-center gap-0.5">
               <CheckCircle2 size={11} /> จ่ายแล้ว
             </span>
           ) : (
-            <span className="text-[10px] text-[#92400E] font-bold bg-[#FEF3C7] px-2 py-0.5 rounded-md border border-[#D97706] flex items-center gap-0.5">
+            <span className="text-xs text-[#92400E] font-bold bg-[#FEF3C7] px-2 py-0.5 rounded-md border border-[#D97706] flex items-center gap-0.5">
               <Clock size={11} /> รอชำระ
             </span>
           )}
 
           {filters.month && expense.month < filters.month && !isPaid && (
-            <span className="text-[9px] bg-[#FEE2E2] text-[#991B1B] px-1.5 py-0.5 rounded border border-[#DC2626] font-bold">
+            <span className="text-xs bg-[#FEE2E2] text-[#991B1B] px-1.5 py-0.5 rounded border border-[#DC2626] font-bold">
               ค้างจาก {expense.month}
             </span>
           )}
           {filters.month && expense.month < filters.month && isPaid && (
-            <span className="text-[9px] bg-[#D1FAE5] text-[#065F46] px-1.5 py-0.5 rounded border border-[#059669] font-bold">
+            <span className="text-xs bg-[#D1FAE5] text-[#065F46] px-1.5 py-0.5 rounded border border-[#059669] font-bold">
               เคลียร์แล้ว ({expense.month})
             </span>
           )}
         </div>
 
         {/* Right: Action Buttons */}
-        <div className="flex items-center gap-1.5 shrink-0">
+        <div className="flex items-center gap-1 shrink-0">
           {isPaid && (
-            <button 
+            <button
               type="button"
-              onClick={(ev) => { ev.stopPropagation(); onUndoPay(expense); }} 
-              className="text-[10px] text-[#E11D48] font-bold bg-[#FFE4E6] hover:bg-[#FECDD3] px-2.5 py-1 rounded-lg border border-[#12161A] shadow-[1px_1px_0px_#12161A] active:translate-x-[0.5px] active:translate-y-[0.5px] transition cursor-pointer"
+              onClick={(ev) => { ev.stopPropagation(); onUndoPay(expense); }}
+              className="text-xs text-[#BE123C] font-bold bg-[#FFE4E6] hover:bg-[#FECDD3] px-3 min-h-[48px] rounded-lg border border-[#12161A] active:translate-x-[0.5px] active:translate-y-[0.5px] transition cursor-pointer"
             >
               ยกเลิก
             </button>
           )}
 
           {st !== 'paid' && expense.paymentType !== 'installment' && (
-            <button 
+            <button
               type="button"
-              onClick={(ev) => { ev.stopPropagation(); onPartialPay(expense); }} 
-              className="text-[10px] text-[#92400E] font-bold bg-[#FEF3C7] hover:bg-[#FDE68A] px-2.5 py-1 rounded-lg border border-[#12161A] shadow-[1px_1px_0px_#12161A] active:translate-x-[0.5px] active:translate-y-[0.5px] transition cursor-pointer"
+              onClick={(ev) => { ev.stopPropagation(); onPartialPay(expense); }}
+              className="text-xs text-[#92400E] font-bold bg-[#FEF3C7] hover:bg-[#FDE68A] px-3 min-h-[48px] rounded-lg border border-[#12161A] active:translate-x-[0.5px] active:translate-y-[0.5px] transition cursor-pointer"
             >
               แบ่งจ่าย
             </button>
           )}
 
-          <button 
+          <button
             type="button"
-            onClick={(ev) => { ev.stopPropagation(); onEdit(expense); }} 
+            onClick={(ev) => { ev.stopPropagation(); onDetail(expense); }}
+            aria-label={`ดูเหตุผลบิล ${expense.title}`}
+            title="ทำไมยอดนี้?"
+            className={`w-12 h-12 rounded-lg border border-[#12161A] flex items-center justify-center transition cursor-pointer focus-visible:ring-2 focus-visible:ring-[#2554FF] ${expense.note ? 'bg-[#EEF2FF] text-[#2554FF]' : 'bg-white text-slate-600'}`}
+          >
+            <Info size={18} aria-hidden="true" />
+          </button>
+
+          <button
+            type="button"
+            onClick={(ev) => { ev.stopPropagation(); onEdit(expense); }}
             aria-label={`แก้ไขบิล ${expense.title}`}
-            className="w-7 h-7 rounded-lg bg-white hover:bg-slate-100 border border-[#12161A] shadow-[1px_1px_0px_#12161A] flex items-center justify-center text-slate-700 transition cursor-pointer focus-visible:ring-2 focus-visible:ring-[#2554FF] active:translate-x-[0.5px] active:translate-y-[0.5px]"
+            className="w-12 h-12 rounded-lg bg-white hover:bg-slate-100 border border-[#12161A] flex items-center justify-center text-slate-700 transition cursor-pointer focus-visible:ring-2 focus-visible:ring-[#2554FF] active:translate-x-[0.5px] active:translate-y-[0.5px]"
             title="แก้ไขบิล"
           >
-            <Edit2 size={13} aria-hidden="true" />
+            <Edit2 size={18} aria-hidden="true" />
           </button>
-          
-          <button 
+
+          <button
             type="button"
-            onClick={(ev) => { ev.stopPropagation(); onDelete(expense); }} 
+            onClick={(ev) => { ev.stopPropagation(); onDelete(expense); }}
             aria-label={`ลบบิล ${expense.title}`}
-            className="w-7 h-7 rounded-lg bg-white hover:bg-rose-50 border border-[#12161A] shadow-[1px_1px_0px_#12161A] flex items-center justify-center text-[#E11D48] transition cursor-pointer focus-visible:ring-2 focus-visible:ring-[#2554FF] active:translate-x-[0.5px] active:translate-y-[0.5px]"
+            className="w-12 h-12 rounded-lg bg-white hover:bg-rose-50 border border-[#12161A] flex items-center justify-center text-[#BE123C] transition cursor-pointer focus-visible:ring-2 focus-visible:ring-[#2554FF] active:translate-x-[0.5px] active:translate-y-[0.5px]"
             title="ลบบิล"
           >
-            <Trash2 size={13} aria-hidden="true" />
+            <Trash2 size={18} aria-hidden="true" />
           </button>
         </div>
       </div>

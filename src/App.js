@@ -16,12 +16,15 @@ import Settings from './components/settings/Settings';
 import ExpenseFormModal from './components/modals/ExpenseFormModal';
 import SplitPayModal from './components/modals/SplitPayModal';
 import PartialPayModal from './components/modals/PartialPayModal';
+import ExpenseDetailModal from './components/modals/ExpenseDetailModal';
 import ReceiptModal from './components/modals/ReceiptModal';
 import UserSelectModal from './components/modals/UserSelectModal';
+import ConfirmDialog from './components/modals/ConfirmDialog';
 
 export default function App() {
   const [tab, setTab] = useState('dashboard');
   const [modal, setModal] = useState({ open: false, edit: null });
+  const [detailExp, setDetailExp] = useState(null);
 
   const {
     dbData,
@@ -45,6 +48,8 @@ export default function App() {
     setShowUserModal,
     toast,
     showToast,
+    confirmDialog,
+    answerConfirm,
     fetchData,
     updateDB,
     deleteExpense,
@@ -66,8 +71,8 @@ export default function App() {
           <div className="w-14 h-14 bg-[#2554FF] text-white rounded-2xl border-2 border-[#12161A] shadow-[3px_3px_0px_#12161A] flex items-center justify-center mb-3 animate-pulse" aria-hidden="true">
             <span className="font-mono font-black text-2xl">฿</span>
           </div>
-          <p className="font-black text-lg text-[#12161A] tracking-tight">กำลังเปิดตู้เซฟข้อมูล…</p>
-          <p className="text-xs text-slate-500 mt-1 font-semibold">Money-Pop Vault • Gen-Y Fintech</p>
+          <p className="font-black text-lg text-[#12161A] tracking-tight">กำลังโหลดข้อมูล…</p>
+          <p className="text-xs text-slate-600 mt-1 font-semibold">Money-Pop • จดบิลครอบครัว</p>
         </div>
       </div>
     );
@@ -96,7 +101,7 @@ export default function App() {
                   aria-label="เลือกรอบเดือนที่ต้องการดู"
                   value={filters.month} 
                   onChange={(e) => setFilters({ ...filters, month: e.target.value })} 
-                  className="w-full bg-white border-2 border-[#12161A] text-[#12161A] font-bold rounded-xl px-2 py-1.5 text-xs shadow-[2px_2px_0px_#12161A] focus:outline-none focus:ring-2 focus:ring-[#2554FF] transition-all" 
+                  className="w-full bg-white border-2 border-[#12161A] text-[#12161A] font-bold rounded-xl px-2 min-h-[48px] text-sm shadow-[2px_2px_0px_#12161A] focus:outline-none focus:ring-2 focus:ring-[#2554FF] transition-all" 
                 />
               </div>
               <div className="flex-1 min-w-0">
@@ -104,7 +109,7 @@ export default function App() {
                   aria-label="กรองตามผู้ชำระ"
                   value={filters.payer} 
                   onChange={(e) => setFilters({ ...filters, payer: e.target.value })} 
-                  className="w-full bg-white border-2 border-[#12161A] text-[#12161A] font-bold rounded-xl px-1.5 py-1.5 text-xs shadow-[2px_2px_0px_#12161A] focus:outline-none focus:ring-2 focus:ring-[#2554FF] transition-all truncate"
+                  className="w-full bg-white border-2 border-[#12161A] text-[#12161A] font-bold rounded-xl px-1.5 min-h-[48px] text-sm shadow-[2px_2px_0px_#12161A] focus:outline-none focus:ring-2 focus:ring-[#2554FF] transition-all truncate"
                 >
                   <option value="">👤 ทุกคน</option>
                   {dbData.members.map((m) => (
@@ -117,7 +122,7 @@ export default function App() {
                   aria-label="กรองตามหมวดหมู่"
                   value={filters.category} 
                   onChange={(e) => setFilters({ ...filters, category: e.target.value })} 
-                  className="w-full bg-white border-2 border-[#12161A] text-[#12161A] font-bold rounded-xl px-1.5 py-1.5 text-xs shadow-[2px_2px_0px_#12161A] focus:outline-none focus:ring-2 focus:ring-[#2554FF] transition-all truncate"
+                  className="w-full bg-white border-2 border-[#12161A] text-[#12161A] font-bold rounded-xl px-1.5 min-h-[48px] text-sm shadow-[2px_2px_0px_#12161A] focus:outline-none focus:ring-2 focus:ring-[#2554FF] transition-all truncate"
                 >
                   <option value="">📁 ทุกหมวด</option>
                   {dbData.categories.map((c) => (
@@ -159,6 +164,7 @@ export default function App() {
               onOpenCreateModal={() => setModal({ open: true, edit: null })}
               onEditExpense={(exp) => setModal({ open: true, edit: exp })}
               onDeleteExpense={deleteExpense}
+              onDetailExpense={setDetailExp}
             />
           )}
 
@@ -209,7 +215,15 @@ export default function App() {
         />
       )}
 
-      <SplitPayModal 
+      <ExpenseDetailModal
+        expense={detailExp}
+        members={dbData.members}
+        expenses={dbData.expenses}
+        onClose={() => setDetailExp(null)}
+        onEdit={(exp) => { setDetailExp(null); setModal({ open: true, edit: exp }); }}
+      />
+
+      <SplitPayModal
         splitModal={splitModal} 
         setSplitModal={setSplitModal} 
         members={dbData.members} 
@@ -239,6 +253,8 @@ export default function App() {
         onSelectUser={handleSelectUser} 
         onClose={() => setShowUserModal(false)} 
       />
+
+      <ConfirmDialog dialog={confirmDialog} onAnswer={answerConfirm} />
 
       {/* Global Toast */}
       <Toast message={toast} />

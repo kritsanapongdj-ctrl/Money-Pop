@@ -4,6 +4,8 @@ import { onSnapshot, setDoc, deleteDoc, writeBatch } from 'firebase/firestore';
 import { isFirebaseEnabled, ensureAuth, expensesCol, expenseDoc, metaDoc, db as firestoreDb } from '../utils/firebase';
 import { filterOutExpense, isInstallmentExpense } from '../utils/expenseUtils';
 
+const FILTERS_STORAGE = 'moneyPopFilters';
+
 export function useMoneyPop() {
   const [dbData, setDbData] = useState({ 
     expenses: [], 
@@ -15,10 +17,11 @@ export function useMoneyPop() {
   
   const [isLoading, setIsLoading] = useState(true);
   const [isSyncing, setIsSyncing] = useState(false);
-  const [filters, setFilters] = useState({ 
-    month: new Date().toISOString().slice(0, 7), 
-    payer: '', 
-    category: '' 
+  // Month always opens on the current month; who/what you were looking at is remembered.
+  const [filters, setFilters] = useState(() => {
+    let saved = {};
+    try { saved = JSON.parse(localStorage.getItem(FILTERS_STORAGE)) || {}; } catch (e) { /* ignore */ }
+    return { month: new Date().toISOString().slice(0, 7), payer: saved.payer || '', category: saved.category || '' };
   });
   
   const [selectedForPay, setSelectedForPay] = useState({});
@@ -37,6 +40,29 @@ export function useMoneyPop() {
   const [showUserModal, setShowUserModal] = useState(!localStorage.getItem('moneyPopUser'));
   const [expenseTab, setExpenseTab] = useState('pending');
   const [toast, setToast] = useState('');
+
+  useEffect(() => {
+    localStorage.setItem(FILTERS_STORAGE, JSON.stringify({ payer: filters.payer, category: filters.category }));
+  }, [filters.payer, filters.category]);
+
+  // A remembered member or category that no longer exists would silently hide every bill.
+  const { members, categories } = dbData;
+  useEffect(() => {
+    setFilters((f) => {
+      const payer = f.payer && members.length && !members.some((m) => String(m.id) === f.payer) ? '' : f.payer;
+      const category = f.category && categories.length && !categories.some((c) => String(c.id) === f.category) ? '' : f.category;
+      return payer === f.payer && category === f.category ? f : { ...f, payer, category };
+    });
+  }, [members, categories]);
+
+  // In-app replacement for window.confirm: callers describe what to ask and what to do on "yes".
+  const [confirmDialog, setConfirmDialog] = useState(null);
+  const askConfirm = (message, onYes, confirmLabel) => setConfirmDialog({ message, onYes, confirmLabel });
+  const answerConfirm = (ok) => {
+    const d = confirmDialog;
+    setConfirmDialog(null);
+    if (ok && d) d.onYes();
+  };
 
   const showToast = useCallback((msg) => {
     setToast(msg);
@@ -237,11 +263,11 @@ export function useMoneyPop() {
       ? `คุณต้องการลบรายการผ่อนชำระ "${exp.title}" ทั้งหมดใช่หรือไม่?\n(ระบบจะลบทุกงวด ทุกเดือนออกจากฐานข้อมูลอย่างถาวร)`
       : `คุณต้องการลบรายการ "${exp.title}" ออกจากฐานข้อมูลใช่หรือไม่?`;
 
-    if (!window.confirm(confirmMsg)) return;
-
-    const newExpenses = filterOutExpense(dbData.expenses, exp);
-    updateDB({ expenses: newExpenses });
-    showToast(`ลบรายการ "${exp.title}" ออกจากฐานข้อมูลเรียบร้อยแล้ว`);
+    askConfirm(confirmMsg, () => {
+      const newExpenses = filterOutExpense(dbData.expenses, exp);
+      updateDB({ expenses: newExpenses });
+      showToast(`ลบรายการ "${exp.title}" ออกจากฐานข้อมูลเรียบร้อยแล้ว`);
+    }, 'ลบเลย');
   };
 
   // Filtered expenses based on month, payer, category, and rollover
@@ -381,8 +407,10 @@ export function useMoneyPop() {
 
   const handleUndoPay = (exp) => {
     if (!currentUser) return showToast("⚠️ กรุณาเลือกชื่อ 'ผู้ทำรายการ' ก่อนทำรายการ");
-    if (!window.confirm("คุณต้องการยกเลิกการชำระเงินสำหรับรายการนี้ใช่หรือไม่? (เปลี่ยนกลับเป็น รอชำระ)")) return;
+    askConfirm("คุณต้องการยกเลิกการชำระเงินสำหรับรายการนี้ใช่หรือไม่? (เปลี่ยนกลับเป็น รอชำระ)", () => undoPay(exp), 'ยกเลิกการชำระ');
+  };
 
+  const undoPay = (exp) => {
     const ne = { ...exp };
     if (ne.payerType === 'single') {
       ne.status = 'pending';
@@ -415,8 +443,10 @@ export function useMoneyPop() {
 
   const handleUndoReceipt = (receipt) => {
     if (!currentUser) return showToast("⚠️ กรุณาเลือกชื่อ 'ผู้ทำรายการ' ก่อน");
-    if (!window.confirm("คุณต้องการยกเลิกใบเสร็จนี้ และเปลี่ยนบิลทั้งหมดกลับไปเป็น 'รอชำระ' ใช่หรือไม่?")) return;
+    askConfirm("คุณต้องการยกเลิกใบเสร็จนี้ และเปลี่ยนบิลทั้งหมดกลับไปเป็น 'รอชำระ' ใช่หรือไม่?", () => undoReceipt(receipt), 'ยกเลิกสลิป');
+  };
 
+  const undoReceipt = (receipt) => {
     const newExps = dbData.expenses.map((e) => {
       const ne = { ...e };
       const match = (receipt.rawExp || []).filter((re) => String(re.id) === String(e.id));
@@ -452,7 +482,7 @@ export function useMoneyPop() {
     if (!currentUser) return showToast("⚠️ กรุณาเลือกชื่อ 'ผู้ทำรายการ' ก่อนทำรายการ");
     const { exp, amount, payerId } = partialPayModal;
     const splitAmount = parseFloat(amount);
-    if (!splitAmount || splitAmount <= 0) return alert('ยอดเงินไม่ถูกต้อง');
+    if (!splitAmount || splitAmount <= 0) return showToast('⚠️ ยอดเงินไม่ถูกต้อง');
 
     let originalAmount = 0;
     if (exp.payerType === 'single') {
@@ -552,15 +582,15 @@ export function useMoneyPop() {
       try {
         const importedData = JSON.parse(e.target.result);
         if (importedData && typeof importedData === 'object' && ('expenses' in importedData || 'categories' in importedData)) {
-          if (window.confirm("คุณต้องการนำเข้าข้อมูลนี้มาแทนที่ข้อมูลปัจจุบันใช่หรือไม่? ข้อมูลเดิมจะถูกเขียนทับ")) {
+          askConfirm("คุณต้องการนำเข้าข้อมูลนี้มาแทนที่ข้อมูลปัจจุบันใช่หรือไม่? ข้อมูลเดิมจะถูกเขียนทับ", () => {
             updateDB(importedData);
             showToast("นำเข้าข้อมูลและอัปเดตระบบสำเร็จ");
-          }
+          }, 'นำเข้าแทนที่');
         } else {
-          alert("รูปแบบไฟล์ไม่ถูกต้อง กรุณาใช้ไฟล์ JSON ที่ได้จากการ Backup ของ Money-Pop");
+          showToast("⚠️ รูปแบบไฟล์ไม่ถูกต้อง กรุณาใช้ไฟล์ JSON ที่ได้จากการ Backup ของ Money-Pop");
         }
       } catch (err) {
-        alert("เกิดข้อผิดพลาดในการอ่านไฟล์: " + err.message);
+        showToast("⚠️ อ่านไฟล์ไม่ได้: " + err.message);
       }
     };
     reader.readAsText(file);
@@ -595,6 +625,8 @@ export function useMoneyPop() {
     setShowUserModal,
     toast,
     showToast,
+    confirmDialog,
+    answerConfirm,
     fetchData,
     updateDB,
     deleteExpense,

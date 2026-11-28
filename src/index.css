@@ -1,15 +1,6 @@
-@import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@500;600;700;800&family=JetBrains+Mono:wght@500;700&display=swap');
-
-:root {
-  --ink: #12161A;
-  --paper: #F5F6F0;
-  --paper-card: #FFFFFF;
-  --vault-blue: #2554FF;
-}
-
-* {
-  box-sizing: border-box;
-}
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
 
 html {
   /* Prevent 300ms double-tap delay on mobile */
@@ -27,29 +18,11 @@ body {
 }
 
 /* Accessible focus ring defaults */
-button:focus-visible, 
-input:focus-visible, 
+button:focus-visible,
+input:focus-visible,
 select:focus-visible {
   outline: 2px solid #2554FF;
   outline-offset: 2px;
-}
-
-/* Custom Bank Slip / Brutal Accents */
-.brutal-border {
-  border: 2px solid #12161A;
-}
-
-.brutal-shadow {
-  box-shadow: 3px 3px 0px #12161A;
-}
-
-.brutal-shadow-lg {
-  box-shadow: 5px 5px 0px #12161A;
-}
-
-.brutal-btn-active:active {
-  transform: translate(2px, 2px);
-  box-shadow: 1px 1px 0px #12161A;
 }
 
 /* Modal containment */
@@ -57,24 +30,7 @@ select:focus-visible {
   overscroll-behavior: contain;
 }
 
-/* Bank Voucher Perforation Effect */
-.receipt-sawtooth {
-  background-image: radial-gradient(circle at 10px -5px, transparent 12px, #FFFFFF 13px);
-  background-size: 20px 20px;
-}
-
-/* Keypad PIN Error Shake */
-@keyframes pin-shake {
-  0%, 100% { transform: translateX(0); }
-  20%, 60% { transform: translateX(-8px); }
-  40%, 80% { transform: translateX(8px); }
-}
-
-.animate-shake {
-  animation: pin-shake 0.4s ease-in-out;
-}
-
-/* Smooth hidden scrollbars */
+/* Thin scrollbars */
 .custom-scrollbar::-webkit-scrollbar {
   width: 4px;
 }
@@ -86,7 +42,7 @@ select:focus-visible {
   border-radius: 4px;
 }
 
-/* Motion accessibility */
+/* Reduced motion: stop decorative movement, but the sync spinner is a status signal, so it stays (slower) */
 @media (prefers-reduced-motion: reduce) {
   *,
   ::before,
@@ -96,6 +52,9 @@ select:focus-visible {
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
   }
+
+  .animate-spin {
+    animation-duration: 2s !important;
+    animation-iteration-count: infinite !important;
+  }
 }
-
-
