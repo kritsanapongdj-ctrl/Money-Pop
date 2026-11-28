@@ -31,7 +31,7 @@ export default function SplitPayModal({
           </div>
         </div>
 
-        <div className="space-y-2 mb-5 max-h-[45vh] overflow-y-auto custom-scrollbar pr-1">
+        <div className="space-y-2 mb-5 max-h-[45dvh] overflow-y-auto custom-scrollbar pr-1">
           {(splitModal.avail || []).map((id) => {
             const member = members.find((m) => String(m.id) === String(id));
             const isChecked = splitModal.sel.includes(id);
