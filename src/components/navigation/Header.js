@@ -19,13 +19,10 @@ export default function Header({
         <div>
           <div className="text-lg font-black text-[#12161A] leading-none tracking-tight flex items-center gap-1">
             MONEY<span className="text-[#2554FF]">POP</span>
-            <span className="text-xs bg-[#FEF3C7] text-[#92400E] border border-[#12161A] font-extrabold px-1.5 py-0.2 rounded-full uppercase ml-1">
-              Vault
-            </span>
           </div>
           <div className="text-xs text-slate-600 font-semibold tracking-wide flex items-center gap-1 mt-0.5">
             <WalletCards size={10} className="text-[#047857]" />
-            Smart Expense & Split
+            บิลบ้าน หารกัน ผ่อนจ่าย
           </div>
         </div>
       </div>

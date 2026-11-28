@@ -70,8 +70,8 @@ export default function App() {
           <div className="w-14 h-14 bg-[#2554FF] text-white rounded-2xl border-2 border-[#12161A] shadow-[3px_3px_0px_#12161A] flex items-center justify-center mb-3 animate-pulse" aria-hidden="true">
             <span className="font-mono font-black text-2xl">฿</span>
           </div>
-          <p className="font-black text-lg text-[#12161A] tracking-tight">กำลังเปิดตู้เซฟข้อมูล…</p>
-          <p className="text-xs text-slate-600 mt-1 font-semibold">Money-Pop Vault • Gen-Y Fintech</p>
+          <p className="font-black text-lg text-[#12161A] tracking-tight">กำลังโหลดข้อมูล…</p>
+          <p className="text-xs text-slate-600 mt-1 font-semibold">Money-Pop • จดบิลครอบครัว</p>
         </div>
       </div>
     );

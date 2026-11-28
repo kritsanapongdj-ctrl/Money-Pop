@@ -72,7 +72,7 @@ export default function ExpenseList({
         </button>
       </div>
 
-      {/* Bank Segmented Tab Toggle (UOB TMRW / K-Plus style) */}
+      {/* Pending / paid switch */}
       <div className="flex bg-[#E5E7EB] border-2 border-[#12161A] rounded-xl p-1 mb-4 shadow-[2px_2px_0px_#12161A]" role="tablist" aria-label="สถานะบิลค่าใช้จ่าย">
         <button
           type="button"
@@ -86,7 +86,7 @@ export default function ExpenseList({
           }`}
         >
           <Clock size={13} className="text-[#B45309]" />
-          รอชำระ (To Pay)
+          รอชำระ
         </button>
         <button
           type="button"
@@ -100,13 +100,13 @@ export default function ExpenseList({
           }`}
         >
           <CheckCircle2 size={13} className="text-[#047857]" />
-          ชำระแล้ว (Paid History)
+          ชำระแล้ว
         </button>
       </div>
 
-      {/* High-Contrast Bulk Payment Bar (K-Plus / SCB floating action bar) */}
+      {/* Bar shown while bills are selected for payment */}
       {selectedCount > 0 && expenseTab === 'pending' && (
-        <div className="sticky top-16 z-20 bg-[#FEF3C7] border-2 border-[#12161A] shadow-[4px_4px_0px_#12161A] p-3.5 rounded-2xl flex justify-between items-center mb-4 animate-bounce-short" role="region" aria-live="polite" aria-label="แถบชำระเงินหลายรายการ">
+        <div className="sticky top-16 z-20 bg-[#FEF3C7] border-2 border-[#12161A] shadow-[4px_4px_0px_#12161A] p-3.5 rounded-2xl flex justify-between items-center mb-4" role="region" aria-live="polite" aria-label="แถบชำระเงินหลายรายการ">
           <div>
             <div className="flex items-center gap-1.5">
               <span className="w-2 h-2 rounded-full bg-[#D97706] border border-[#12161A]" aria-hidden="true" />

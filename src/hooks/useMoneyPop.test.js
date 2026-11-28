@@ -141,6 +141,21 @@ describe('useMoneyPop sync', () => {
     expect(posts).toHaveLength(0);
   });
 
+  test('remembers the payer and category filters but always opens on the current month', async () => {
+    localStorage.setItem('moneyPopFilters', JSON.stringify({ payer: 'a', category: 'gone' }));
+    global.fetch = jest.fn(() => Promise.resolve(jsonRes({ ...seed, categories: [{ id: 'c1', name: 'food' }] })));
+
+    const { result } = renderHook(() => useMoneyPop());
+    expect(result.current.filters.payer).toBe('a');
+    expect(result.current.filters.month).toMatch(/^\d{4}-\d{2}$/);
+    await waitFor(() => expect(result.current.dbData.expenses).toHaveLength(2));
+    // 'gone' is not a category any more, so it is dropped instead of hiding every bill
+    await waitFor(() => expect(result.current.filters.category).toBe(''));
+
+    act(() => { result.current.setFilters({ ...result.current.filters, category: 'c1' }); });
+    expect(JSON.parse(localStorage.getItem('moneyPopFilters'))).toEqual({ payer: 'a', category: 'c1' });
+  });
+
   test('an old unpaid bill rolls over into later months', async () => {
     const old = { id: 'old', title: 'old debt', month: '2026-03', totalAmount: 5, payerType: 'single', payerId: 'a', status: 'pending' };
     const paid = { ...old, id: 'paid', status: 'paid', paidMonth: '2026-03' };

@@ -25,7 +25,7 @@ export default function SplitPayModal({
           </div>
           <div>
             <h3 id="split-pay-title" className="text-base font-black text-[#12161A]">
-              เลือกผู้จ่ายเงิน (Split Pay)
+              เลือกผู้จ่ายเงิน
             </h3>
             <p className="text-xs text-slate-600 font-medium">ระบุคนที่ต้องการชำระในรอบนี้</p>
           </div>

@@ -47,7 +47,7 @@ export default function ExpenseCard({
     <div
       className={`rounded-2xl p-3 sm:p-3.5 flex flex-col gap-2.5 transition-all overflow-hidden ${
         isPaid
-          ? 'bg-[#FAFBF9] border-2 border-slate-300 shadow-[1.5px_1.5px_0px_#94A3B8] opacity-75'
+          ? 'bg-[#FAFBF9] border-2 border-slate-300 shadow-[1.5px_1.5px_0px_#94A3B8]'
           : isSelected
             ? 'bg-[#EEF2FF] border-2 border-[#2554FF] shadow-[4px_4px_0px_#2554FF]'
             : 'bg-white border-2 border-[#12161A] shadow-[3px_3px_0px_#12161A] hover:shadow-[4.5px_4.5px_0px_#12161A]'
@@ -89,7 +89,7 @@ export default function ExpenseCard({
           {/* Title & Category/Payer */}
           <div className="min-w-0 flex-1">
             <h3 className={`font-black text-sm truncate flex items-center gap-1.5 ${
-              isPaid ? 'line-through text-slate-600' : 'text-[#12161A]'
+              isPaid ? 'text-slate-600' : 'text-[#12161A]'
             }`}>
               <span className="truncate">{expense.title}</span>
               {expense.paymentType === 'installment' && (
@@ -107,7 +107,7 @@ export default function ExpenseCard({
         {/* Right: Amount (Always fully visible & unclipped) */}
         <div className="text-right shrink-0">
           <span className={`font-mono font-black text-base sm:text-lg tabular-nums whitespace-nowrap ${
-            isPaid ? 'text-slate-600 line-through' : 'text-[#12161A]'
+            isPaid ? 'text-slate-700' : 'text-[#12161A]'
           }`}>
             {formatCurrency(amt)}
           </span>
@@ -146,7 +146,7 @@ export default function ExpenseCard({
             <button
               type="button"
               onClick={(ev) => { ev.stopPropagation(); onUndoPay(expense); }}
-              className="text-xs text-[#BE123C] font-bold bg-[#FFE4E6] hover:bg-[#FECDD3] px-3 min-h-[48px] rounded-lg border border-[#12161A] shadow-[1px_1px_0px_#12161A] active:translate-x-[0.5px] active:translate-y-[0.5px] transition cursor-pointer"
+              className="text-xs text-[#BE123C] font-bold bg-[#FFE4E6] hover:bg-[#FECDD3] px-3 min-h-[48px] rounded-lg border border-[#12161A] active:translate-x-[0.5px] active:translate-y-[0.5px] transition cursor-pointer"
             >
               ยกเลิก
             </button>
@@ -156,7 +156,7 @@ export default function ExpenseCard({
             <button
               type="button"
               onClick={(ev) => { ev.stopPropagation(); onPartialPay(expense); }}
-              className="text-xs text-[#92400E] font-bold bg-[#FEF3C7] hover:bg-[#FDE68A] px-3 min-h-[48px] rounded-lg border border-[#12161A] shadow-[1px_1px_0px_#12161A] active:translate-x-[0.5px] active:translate-y-[0.5px] transition cursor-pointer"
+              className="text-xs text-[#92400E] font-bold bg-[#FEF3C7] hover:bg-[#FDE68A] px-3 min-h-[48px] rounded-lg border border-[#12161A] active:translate-x-[0.5px] active:translate-y-[0.5px] transition cursor-pointer"
             >
               แบ่งจ่าย
             </button>
@@ -167,7 +167,7 @@ export default function ExpenseCard({
             onClick={(ev) => { ev.stopPropagation(); onDetail(expense); }}
             aria-label={`ดูเหตุผลบิล ${expense.title}`}
             title="ทำไมยอดนี้?"
-            className={`w-12 h-12 rounded-lg border border-[#12161A] shadow-[1px_1px_0px_#12161A] flex items-center justify-center transition cursor-pointer focus-visible:ring-2 focus-visible:ring-[#2554FF] ${expense.note ? 'bg-[#EEF2FF] text-[#2554FF]' : 'bg-white text-slate-600'}`}
+            className={`w-12 h-12 rounded-lg border border-[#12161A] flex items-center justify-center transition cursor-pointer focus-visible:ring-2 focus-visible:ring-[#2554FF] ${expense.note ? 'bg-[#EEF2FF] text-[#2554FF]' : 'bg-white text-slate-600'}`}
           >
             <Info size={18} aria-hidden="true" />
           </button>
@@ -176,7 +176,7 @@ export default function ExpenseCard({
             type="button"
             onClick={(ev) => { ev.stopPropagation(); onEdit(expense); }}
             aria-label={`แก้ไขบิล ${expense.title}`}
-            className="w-12 h-12 rounded-lg bg-white hover:bg-slate-100 border border-[#12161A] shadow-[1px_1px_0px_#12161A] flex items-center justify-center text-slate-700 transition cursor-pointer focus-visible:ring-2 focus-visible:ring-[#2554FF] active:translate-x-[0.5px] active:translate-y-[0.5px]"
+            className="w-12 h-12 rounded-lg bg-white hover:bg-slate-100 border border-[#12161A] flex items-center justify-center text-slate-700 transition cursor-pointer focus-visible:ring-2 focus-visible:ring-[#2554FF] active:translate-x-[0.5px] active:translate-y-[0.5px]"
             title="แก้ไขบิล"
           >
             <Edit2 size={18} aria-hidden="true" />
@@ -186,7 +186,7 @@ export default function ExpenseCard({
             type="button"
             onClick={(ev) => { ev.stopPropagation(); onDelete(expense); }}
             aria-label={`ลบบิล ${expense.title}`}
-            className="w-12 h-12 rounded-lg bg-white hover:bg-rose-50 border border-[#12161A] shadow-[1px_1px_0px_#12161A] flex items-center justify-center text-[#BE123C] transition cursor-pointer focus-visible:ring-2 focus-visible:ring-[#2554FF] active:translate-x-[0.5px] active:translate-y-[0.5px]"
+            className="w-12 h-12 rounded-lg bg-white hover:bg-rose-50 border border-[#12161A] flex items-center justify-center text-[#BE123C] transition cursor-pointer focus-visible:ring-2 focus-visible:ring-[#2554FF] active:translate-x-[0.5px] active:translate-y-[0.5px]"
             title="ลบบิล"
           >
             <Trash2 size={18} aria-hidden="true" />

@@ -3,6 +3,7 @@ import { GAS_URL } from '../constants/theme';
 import { filterOutExpense, isInstallmentExpense, diffExpenses, currentMonth, validateImport } from '../utils/expenseUtils';
 
 const KEY_STORAGE = 'moneyPopKey';
+const FILTERS_STORAGE = 'moneyPopFilters';
 const SYNCED_FIELDS = ['members', 'categories', 'sources', 'savings'];
 
 export function useMoneyPop() {
@@ -16,10 +17,11 @@ export function useMoneyPop() {
   
   const [isLoading, setIsLoading] = useState(true);
   const [isSyncing, setIsSyncing] = useState(false);
-  const [filters, setFilters] = useState({ 
-    month: currentMonth(), 
-    payer: '', 
-    category: '' 
+  // Month always opens on the current month; who/what you were looking at is remembered.
+  const [filters, setFilters] = useState(() => {
+    let saved = {};
+    try { saved = JSON.parse(localStorage.getItem(FILTERS_STORAGE)) || {}; } catch (e) { /* ignore */ }
+    return { month: currentMonth(), payer: saved.payer || '', category: saved.category || '' };
   });
   
   const [selectedForPay, setSelectedForPay] = useState({});
@@ -45,6 +47,20 @@ export function useMoneyPop() {
   const writeSeq = useRef(0);
   const pendingSaves = useRef(0);
   const saveChain = useRef(Promise.resolve());
+
+  useEffect(() => {
+    localStorage.setItem(FILTERS_STORAGE, JSON.stringify({ payer: filters.payer, category: filters.category }));
+  }, [filters.payer, filters.category]);
+
+  // A remembered member or category that no longer exists would silently hide every bill.
+  const { members, categories } = dbData;
+  useEffect(() => {
+    setFilters((f) => {
+      const payer = f.payer && members.length && !members.some((m) => String(m.id) === f.payer) ? '' : f.payer;
+      const category = f.category && categories.length && !categories.some((c) => String(c.id) === f.category) ? '' : f.category;
+      return payer === f.payer && category === f.category ? f : { ...f, payer, category };
+    });
+  }, [members, categories]);
 
   const showToast = useCallback((msg) => {
     setToast(msg);
