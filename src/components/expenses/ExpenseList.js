@@ -17,7 +17,8 @@ export default function ExpenseList({
   onPartialPay,
   onOpenCreateModal,
   onEditExpense,
-  onDeleteExpense
+  onDeleteExpense,
+  onDetailExpense
 }) {
   const selectedCount = Object.keys(selectedForPay).length;
   const selectedTotal = Object.values(selectedForPay).reduce(
@@ -155,6 +156,7 @@ export default function ExpenseList({
               onPartialPay={onPartialPay}
               onEdit={onEditExpense}
               onDelete={onDeleteExpense}
+              onDetail={onDetailExpense}
             />
           ))}
         </div>

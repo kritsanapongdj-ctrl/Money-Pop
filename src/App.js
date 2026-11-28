@@ -15,12 +15,14 @@ import Settings from './components/settings/Settings';
 import ExpenseFormModal from './components/modals/ExpenseFormModal';
 import SplitPayModal from './components/modals/SplitPayModal';
 import PartialPayModal from './components/modals/PartialPayModal';
+import ExpenseDetailModal from './components/modals/ExpenseDetailModal';
 import ReceiptModal from './components/modals/ReceiptModal';
 import UserSelectModal from './components/modals/UserSelectModal';
 
 export default function App() {
   const [tab, setTab] = useState('dashboard');
   const [modal, setModal] = useState({ open: false, edit: null });
+  const [detailExp, setDetailExp] = useState(null);
 
   const {
     dbData,
@@ -158,6 +160,7 @@ export default function App() {
               onOpenCreateModal={() => setModal({ open: true, edit: null })}
               onEditExpense={(exp) => setModal({ open: true, edit: exp })}
               onDeleteExpense={deleteExpense}
+              onDetailExpense={setDetailExp}
             />
           )}
 
@@ -195,7 +198,15 @@ export default function App() {
         />
       )}
 
-      <SplitPayModal 
+      <ExpenseDetailModal
+        expense={detailExp}
+        members={dbData.members}
+        expenses={dbData.expenses}
+        onClose={() => setDetailExp(null)}
+        onEdit={(exp) => { setDetailExp(null); setModal({ open: true, edit: exp }); }}
+      />
+
+      <SplitPayModal
         splitModal={splitModal} 
         setSplitModal={setSplitModal} 
         members={dbData.members} 

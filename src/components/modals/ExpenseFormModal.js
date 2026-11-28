@@ -3,7 +3,9 @@ import { X } from 'lucide-react';
 import { theme } from '../../constants/theme';
 import { filterOutExpense, getExpenseGroupId, mergePaidState, splitEvenly, currentMonth } from '../../utils/expenseUtils';
 
-export default function ExpenseFormModal({ 
+const NOTE_PRESETS = ['ใช้ร่วมกัน เลยหาร', 'ผ่อน 0%', 'เงินสดไม่พอ เลยผ่อน', 'ซื้อให้ครอบครัว'];
+
+export default function ExpenseFormModal({
   editingExpense, 
   dbData, 
   updateDB, 
@@ -386,8 +388,35 @@ export default function ExpenseFormModal({
             )}
           </div>
 
-          <button 
-            type="submit" 
+          <div>
+            <label htmlFor="expense-note" className="block text-xs font-black text-[#12161A] mb-1">
+              เหตุผล / บันทึกช่วยจำ (ไม่บังคับ)
+            </label>
+            <textarea
+              id="expense-note"
+              rows={2}
+              maxLength={200}
+              value={formData.note || ''}
+              onChange={(e) => setFormData({ ...formData, note: e.target.value })}
+              className={theme.input}
+              placeholder="ทำไมต้องหาร / ทำไมต้องผ่อน..."
+            />
+            <div className="flex flex-wrap gap-1.5 mt-1.5">
+              {NOTE_PRESETS.map((p) => (
+                <button
+                  key={p}
+                  type="button"
+                  onClick={() => setFormData((f) => ({ ...f, note: f.note ? `${f.note} · ${p}` : p }))}
+                  className="min-h-[36px] text-[11px] font-bold bg-white border border-[#12161A] rounded-full px-2.5 cursor-pointer hover:bg-[#EEF2FF]"
+                >
+                  {p}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <button
+            type="submit"
             className="w-full py-3.5 bg-[#2554FF] hover:bg-[#1B40DF] text-white font-black border-2 border-[#12161A] shadow-[3px_3px_0px_#12161A] active:translate-x-[1px] active:translate-y-[1px] active:shadow-none rounded-xl text-sm transition cursor-pointer"
           >
             {editingExpense ? 'บันทึกการแก้ไขบิล' : 'ยืนยันเพิ่มบิลใหม่'}
