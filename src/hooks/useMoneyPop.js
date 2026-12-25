@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo, useCallback } from 'react';
+import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { GAS_URL } from '../constants/theme';
 import { onSnapshot, setDoc, deleteDoc, writeBatch } from 'firebase/firestore';
 import { isFirebaseEnabled, ensureAuth, expensesCol, expenseDoc, metaDoc, db as firestoreDb } from '../utils/firebase';
@@ -115,6 +115,10 @@ export function useMoneyPop() {
     return () => window.removeEventListener('focus', onFocus);
   }, [fetchData]);
 
+  // JSON of each expense as last seen in Firestore (id -> string). Used to detect changes
+  // without depending on objects that UI code may have mutated in place.
+  const syncedRef = useRef({ expenses: new Map(), meta: {} });
+
   // Firestore realtime sync (one document per expense + one meta document)
   useEffect(() => {
     if (!isFirebaseEnabled) return undefined;
@@ -184,12 +188,14 @@ export function useMoneyPop() {
       if (cancelled) return;
       unsubs.push(onSnapshot(expensesCol(), (snap) => {
         latest.expenses = snap.docs.map((d) => d.data());
+        syncedRef.current.expenses = new Map(latest.expenses.map((e) => [String(e.id), JSON.stringify(e)]));
         if (snap.empty && !snap.metadata.fromCache) seedLegacy({ needMeta: false, needExpenses: true });
         push();
       }, (err) => console.error('expenses listener:', err)));
       unsubs.push(onSnapshot(metaDoc(), (snap) => {
         if (!snap.exists() && !snap.metadata.fromCache) seedLegacy({ needMeta: true, needExpenses: false });
         latest.meta = snap.exists() ? snap.data() : {};
+        syncedRef.current.meta = Object.fromEntries(Object.entries(latest.meta).map(([k, v]) => [k, JSON.stringify(v)]));
         push();
       }, (err) => console.error('meta listener:', err)));
     }).catch((err) => {
@@ -200,26 +206,36 @@ export function useMoneyPop() {
     return () => { cancelled = true; unsubs.forEach((u) => u()); };
   }, []);
 
-  const updateDBFirestore = async (updated, prev) => {
+  const updateDBFirestore = async (updated) => {
     setIsSyncing(true);
     try {
       await ensureAuth();
       const ops = [];
-      if (updated.expenses !== prev.expenses) {
-        const oldById = new Map(prev.expenses.map((e) => [String(e.id), JSON.stringify(e)]));
-        const newIds = new Set();
-        updated.expenses.forEach((e) => {
-          const id = String(e.id);
-          newIds.add(id);
-          if (oldById.get(id) !== JSON.stringify(e)) ops.push(setDoc(expenseDoc(id), e));
-        });
-        prev.expenses.forEach((e) => {
-          if (!newIds.has(String(e.id))) ops.push(deleteDoc(expenseDoc(e.id)));
-        });
-      }
+      const synced = syncedRef.current;
+      const newIds = new Set();
+      updated.expenses.forEach((e) => {
+        const id = String(e.id);
+        newIds.add(id);
+        const json = JSON.stringify(e);
+        if (synced.expenses.get(id) !== json) {
+          synced.expenses.set(id, json);
+          ops.push(setDoc(expenseDoc(id), e));
+        }
+      });
+      Array.from(synced.expenses.keys()).forEach((id) => {
+        if (!newIds.has(id)) {
+          synced.expenses.delete(id);
+          ops.push(deleteDoc(expenseDoc(id)));
+        }
+      });
       const meta = {};
       ['members', 'categories', 'sources', 'savings'].forEach((k) => {
-        if (JSON.stringify(updated[k]) !== JSON.stringify(prev[k])) meta[k] = updated[k];
+        if (updated[k] === undefined) return;
+        const json = JSON.stringify(updated[k]);
+        if (synced.meta[k] !== json) {
+          synced.meta[k] = json;
+          meta[k] = updated[k];
+        }
       });
       if (Object.keys(meta).length) ops.push(setDoc(metaDoc(), meta, { merge: true }));
       await Promise.all(ops);
@@ -236,7 +252,7 @@ export function useMoneyPop() {
     setDbData(updated);
     localStorage.setItem("moneyPopDB", JSON.stringify(updated));
 
-    if (isFirebaseEnabled) return updateDBFirestore(updated, dbData);
+    if (isFirebaseEnabled) return updateDBFirestore(updated);
     if (!GAS_URL) return;
     setIsSyncing(true);
     try {
@@ -381,7 +397,7 @@ export function useMoneyPop() {
         ne.paidAt = pAt;
         ne.paidBy = currentUser;
       } else {
-        const ns = { ...ne.splitDetails };
+        const ns = JSON.parse(JSON.stringify(ne.splitDetails || {}));
         const payerNames = pd.ids.map((id) => dbData.members.find((m) => String(m.id) === String(id))?.name).join(', ');
         itemTitle = `${ne.title} (${payerNames})`;
         pd.ids.forEach((id) => {
@@ -418,7 +434,7 @@ export function useMoneyPop() {
       ne.paidAt = null;
       ne.paidBy = null;
     } else {
-      const ns = { ...ne.splitDetails };
+      const ns = JSON.parse(JSON.stringify(ne.splitDetails || {}));
       if (filters.payer) {
         if (ns[filters.payer]) {
           ns[filters.payer].paid = false;
@@ -458,7 +474,7 @@ export function useMoneyPop() {
             ne.paidAt = null;
             ne.paidBy = null;
           } else if (m.type === 'split') {
-            const ns = { ...ne.splitDetails };
+            const ns = JSON.parse(JSON.stringify(ne.splitDetails || {}));
             if (ns[m.splitId]) {
               ns[m.splitId].paid = false;
               ns[m.splitId].paidMonth = null;
@@ -502,7 +518,7 @@ export function useMoneyPop() {
         ne.paidAt = pAt;
         ne.paidBy = currentUser;
       } else {
-        const ns = { ...ne.splitDetails };
+        const ns = JSON.parse(JSON.stringify(ne.splitDetails || {}));
         ns[payerId] = { ...ns[payerId], paid: true, paidMonth: pMonth, paidAt: pAt, paidBy: currentUser };
         ne.splitDetails = ns;
         ne.status = Object.values(ns).every((v) => v.paid) ? 'paid' : 'pending';
