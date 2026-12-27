@@ -287,28 +287,6 @@ export default function ExpenseFormModal({
             </div>
           </div>
 
-          {/* Credit Source Ownership Badge */}
-          {(() => {
-            const selectedSource = dbData.sources.find(s => String(s.id) === String(formData.sourceId));
-            const owner = selectedSource?.ownerId ? dbData.members.find(m => String(m.id) === String(selectedSource.ownerId)) : null;
-            if (!owner) return null;
-
-            const isBorrowing = formData.payerType === 'single' 
-              ? (String(formData.payerId) !== String(owner.id))
-              : true;
-
-            return (
-              <div className="bg-[#EEF2FF] border-2 border-[#12161A] shadow-[2px_2px_0px_#12161A] rounded-xl p-2.5 text-xs text-[#12161A] font-bold flex items-center justify-between">
-                <span>💳 บิลนี้ใช้เครดิตของ: <span className="text-[#2554FF] font-black">{owner.name}</span></span>
-                {isBorrowing && (
-                  <span className="text-[10px] text-[#92400E] bg-[#FEF3C7] border border-[#D97706] px-1.5 py-0.5 rounded-md font-black">
-                    ยืมวงเงิน (บันทึกทวงคืน)
-                  </span>
-                )}
-              </div>
-            );
-          })()}
-
           {/* Payment Type */}
           <div role="radiogroup" aria-labelledby="pay-type-label" className="bg-[#F5F6F0] p-3.5 rounded-xl border-2 border-[#12161A] shadow-[2px_2px_0px_#12161A]">
             <span id="pay-type-label" className="block text-xs font-black text-[#12161A] mb-2">

@@ -1,10 +1,9 @@
 import React from 'react';
-import { LayoutDashboard, Receipt, CreditCard, FileCheck2, SlidersHorizontal } from 'lucide-react';
+import { LayoutDashboard, Receipt, FileCheck2, SlidersHorizontal } from 'lucide-react';
 
 const NAV_ITEMS = [
   { id: 'dashboard', icon: <LayoutDashboard size={18} />, label: 'ภาพรวม' },
   { id: 'expenses', icon: <Receipt size={18} />, label: 'รายการบิล' },
-  { id: 'vault', icon: <CreditCard size={18} />, label: 'สินเชื่อ/บัตร' },
   { id: 'receipts', icon: <FileCheck2 size={18} />, label: 'สลิปใบเสร็จ' },
   { id: 'settings', icon: <SlidersHorizontal size={18} />, label: 'ตั้งค่า' }
 ];
