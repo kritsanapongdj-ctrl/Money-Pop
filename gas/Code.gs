@@ -56,8 +56,12 @@ function doPost(e) {
       return handleMacroDroidWebhook(payload);
     }
 
-    // Default: Full Database Save from React Web App
-    saveDatabase(payload);
+    // Default: Full Database Save from an old React Web App build.
+    // Firestore is now the source of truth; accepting this would let a stale tab overwrite it.
+    if (FIRESTORE_ENABLED) {
+      return createJsonResponse({ success: false, error: 'Data now lives in Firestore; please reload the app.' });
+    }
+    saveDatabaseLegacy(payload);
     return createJsonResponse({ success: true, timestamp: Date.now() });
   } catch (err) {
     return createJsonResponse({ success: false, error: err.toString() });
@@ -66,10 +70,175 @@ function doPost(e) {
 
 /**
  * ----------------------------------------------------------------------------
+ * 2b. Firestore storage (source of truth, shared with the web app)
+ * Layout: artifacts/{APP_ID}/public/data/expenses/{id} and .../meta/db
+ * Uses anonymous Firebase Auth, same as the web app (see firestore.rules).
+ * ----------------------------------------------------------------------------
+ */
+const FIRESTORE_ENABLED = true;
+const FB_API_KEY = 'AIzaSyBzheFmJxRaXAS-x_NxATO-C0b4mEof3QU';
+const FB_PROJECT_ID = 'money-pop-family';
+const FB_APP_ID = 'money-pop';
+const META_KEYS = ['members', 'categories', 'sources', 'savings'];
+const FS_ROOT = 'projects/' + FB_PROJECT_ID + '/databases/(default)/documents';
+const FS_BASE = FS_ROOT + '/artifacts/' + FB_APP_ID + '/public/data';
+
+// JSON snapshot of what was last read from Firestore (for change detection on save)
+let __fsSnapshot = null;
+
+function fsToken() {
+  const cache = CacheService.getScriptCache();
+  const cached = cache.get('fsIdToken');
+  if (cached) return cached;
+  const res = UrlFetchApp.fetch('https://identitytoolkit.googleapis.com/v1/accounts:signUp?key=' + FB_API_KEY, {
+    method: 'post',
+    contentType: 'application/json',
+    payload: JSON.stringify({ returnSecureToken: true }),
+    muteHttpExceptions: true
+  });
+  if (res.getResponseCode() !== 200) throw new Error('Firebase auth failed: ' + res.getContentText());
+  const token = JSON.parse(res.getContentText()).idToken;
+  cache.put('fsIdToken', token, 3000); // tokens last 1h
+  return token;
+}
+
+function fsRequest(method, url, payload) {
+  const opts = {
+    method: method,
+    headers: { Authorization: 'Bearer ' + fsToken() },
+    muteHttpExceptions: true
+  };
+  if (payload) {
+    opts.contentType = 'application/json';
+    opts.payload = JSON.stringify(payload);
+  }
+  const res = UrlFetchApp.fetch(url, opts);
+  const code = res.getResponseCode();
+  if (code >= 300) throw new Error('Firestore ' + method + ' ' + code + ': ' + res.getContentText().slice(0, 300));
+  return JSON.parse(res.getContentText() || '{}');
+}
+
+function toFsValue(v) {
+  if (v === null) return { nullValue: null };
+  if (Array.isArray(v)) return { arrayValue: { values: v.map(toFsValue).filter(function (x) { return x !== undefined; }) } };
+  switch (typeof v) {
+    case 'boolean': return { booleanValue: v };
+    case 'number':
+      if (!isFinite(v)) return { nullValue: null };
+      return Math.floor(v) === v && Math.abs(v) < 9007199254740992 ? { integerValue: String(v) } : { doubleValue: v };
+    case 'string': return { stringValue: v };
+    case 'object': return { mapValue: { fields: toFsFields(v) } };
+    default: return undefined; // undefined / function: skipped
+  }
+}
+
+function toFsFields(obj) {
+  const fields = {};
+  Object.keys(obj).forEach(function (k) {
+    const val = toFsValue(obj[k]);
+    if (val !== undefined) fields[k] = val;
+  });
+  return fields;
+}
+
+function fromFsValue(v) {
+  if ('nullValue' in v) return null;
+  if ('booleanValue' in v) return v.booleanValue;
+  if ('integerValue' in v) return Number(v.integerValue);
+  if ('doubleValue' in v) return v.doubleValue;
+  if ('stringValue' in v) return v.stringValue;
+  if ('timestampValue' in v) return v.timestampValue;
+  if ('arrayValue' in v) return (v.arrayValue.values || []).map(fromFsValue);
+  if ('mapValue' in v) return fromFsFields(v.mapValue.fields || {});
+  return null;
+}
+
+function fromFsFields(fields) {
+  const obj = {};
+  Object.keys(fields).forEach(function (k) { obj[k] = fromFsValue(fields[k]); });
+  return obj;
+}
+
+function loadDatabaseFirestore() {
+  const db = { members: [], categories: [], sources: [], savings: { currentAmount: 0, transactions: [] }, expenses: [] };
+
+  // meta document
+  let metaDoc = null;
+  try {
+    metaDoc = fsRequest('get', 'https://firestore.googleapis.com/v1/' + FS_BASE + '/meta/db');
+  } catch (e) {
+    if (String(e).indexOf('Firestore get 404') === -1) throw e;
+  }
+  if (metaDoc && metaDoc.fields) Object.assign(db, fromFsFields(metaDoc.fields));
+
+  // expenses collection (paged)
+  let token = '';
+  do {
+    const url = 'https://firestore.googleapis.com/v1/' + FS_BASE + '/expenses?pageSize=300' + (token ? '&pageToken=' + encodeURIComponent(token) : '');
+    const page = fsRequest('get', url);
+    (page.documents || []).forEach(function (d) { db.expenses.push(fromFsFields(d.fields || {})); });
+    token = page.nextPageToken || '';
+  } while (token);
+
+  __fsSnapshot = JSON.parse(JSON.stringify(db));
+  return db;
+}
+
+function saveDatabaseFirestore(db) {
+  const before = __fsSnapshot || { expenses: [] };
+  const oldById = {};
+  (before.expenses || []).forEach(function (e) { oldById[String(e.id)] = JSON.stringify(e); });
+
+  const writes = [];
+  const newIds = {};
+  (db.expenses || []).forEach(function (e) {
+    const id = String(e.id);
+    newIds[id] = true;
+    if (oldById[id] !== JSON.stringify(e)) {
+      writes.push({ update: { name: FS_ROOT + '/artifacts/' + FB_APP_ID + '/public/data/expenses/' + id, fields: toFsFields(e) } });
+    }
+  });
+  Object.keys(oldById).forEach(function (id) {
+    if (!newIds[id]) writes.push({ delete: FS_ROOT + '/artifacts/' + FB_APP_ID + '/public/data/expenses/' + id });
+  });
+
+  // meta: write only the keys that changed
+  const changedMeta = META_KEYS.filter(function (k) {
+    return db[k] !== undefined && JSON.stringify(db[k]) !== JSON.stringify(before[k]);
+  });
+  if (changedMeta.length) {
+    const metaFields = {};
+    changedMeta.forEach(function (k) { metaFields[k] = toFsValue(db[k]); });
+    writes.push({
+      update: { name: FS_ROOT + '/artifacts/' + FB_APP_ID + '/public/data/meta/db', fields: metaFields },
+      updateMask: { fieldPaths: changedMeta }
+    });
+  }
+
+  for (let i = 0; i < writes.length; i += 200) {
+    fsRequest('post', 'https://firestore.googleapis.com/v1/' + FS_ROOT + ':commit', { writes: writes.slice(i, i + 200) });
+  }
+  __fsSnapshot = JSON.parse(JSON.stringify(db));
+  return writes.length;
+}
+
+/** Firestore is the source of truth for reads and writes (web app, Gmail scan, MacroDroid). */
+function loadDatabase() {
+  if (!FIRESTORE_ENABLED) return loadDatabaseLegacy();
+  return loadDatabaseFirestore();
+}
+
+function saveDatabase(db) {
+  if (!FIRESTORE_ENABLED) return saveDatabaseLegacy(db);
+  return saveDatabaseFirestore(db);
+}
+
+/**
+ * ----------------------------------------------------------------------------
  * 3. Database Storage Helpers (Self-Healing: ScriptProperties + Google Sheet)
  * ----------------------------------------------------------------------------
  */
-function loadDatabase() {
+function loadDatabaseLegacy() {
   let db = {
     members: [],
     categories: [],
@@ -145,7 +314,7 @@ function loadDatabase() {
   return db;
 }
 
-function saveDatabase(db) {
+function saveDatabaseLegacy(db) {
   try {
     const ss = SpreadsheetApp.getActiveSpreadsheet();
     if (ss) {
