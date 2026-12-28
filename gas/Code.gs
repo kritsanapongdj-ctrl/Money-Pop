@@ -10,6 +10,7 @@
 const SCRIPT_PROP = PropertiesService.getScriptProperties();
 const DB_PROP_KEY = 'moneyPopDB';
 const PROCESSED_LABEL = 'MoneyPop-Processed';
+const SYNC_REMOVED_MESSAGE = 'MacroDroid sync has been removed. Please delete the macro.';
 
 /**
  * ----------------------------------------------------------------------------
@@ -26,9 +27,9 @@ function doGet(e) {
     return createJsonResponse({ success: true, report: report });
   }
 
-  // Trigger: MacroDroid Push Notification Webhook
+  // MacroDroid sync was removed. Reject it so old macros don't fall through to the database dump below.
   if (action === 'syncCredit') {
-    return handleMacroDroidWebhook(e.parameter);
+    return createJsonResponse({ success: false, error: SYNC_REMOVED_MESSAGE });
   }
 
   // Trigger: Debug & Auto-Restore Inspector
@@ -51,9 +52,9 @@ function doPost(e) {
     const rawData = e.postData.contents;
     const payload = JSON.parse(rawData);
 
-    // If payload is a MacroDroid sync request
+    // MacroDroid sync was removed. Reject it so it is never saved as a full database below.
     if (payload.action === 'syncCredit') {
-      return handleMacroDroidWebhook(payload);
+      return createJsonResponse({ success: false, error: SYNC_REMOVED_MESSAGE });
     }
 
     // Default: Full Database Save from an old React Web App build.
@@ -222,7 +223,7 @@ function saveDatabaseFirestore(db) {
   return writes.length;
 }
 
-/** Firestore is the source of truth for reads and writes (web app, Gmail scan, MacroDroid). */
+/** Firestore is the source of truth for reads and writes (web app, Gmail scan). */
 function loadDatabase() {
   if (!FIRESTORE_ENABLED) return loadDatabaseLegacy();
   return loadDatabaseFirestore();
@@ -498,7 +499,6 @@ function scanEmailStatements() {
     const metrics = extractStatementMetrics(subject, body, lastMsg);
 
     if (metrics.amount > 0) {
-      updateMemberCreditSource(db, targetMember.id, bankInfo.name, bankInfo.type, metrics);
       createExpenseBill(db, targetMember.id, bankInfo.name, metrics);
 
       results.push({
@@ -617,35 +617,6 @@ function extractStatementMetrics(subject, body, msg) {
 }
 
 /**
- * Update or Insert credit source in Personal Credit Vault
- */
-function updateMemberCreditSource(db, memberId, sourceName, sourceType, metrics) {
-  let src = db.sources.find(s => String(s.ownerId) === String(memberId) && s.name.toLowerCase().includes(sourceName.toLowerCase()));
-  if (!src) {
-    src = {
-      id: Date.now().toString() + '_' + Math.floor(Math.random() * 1000),
-      name: sourceName,
-      type: sourceType,
-      ownerId: String(memberId),
-      totalLimit: metrics.totalLimit || 0,
-      availableLimit: metrics.availableLimit || 0,
-      statementDue: metrics.amount,
-      currentMonthDue: metrics.amount,
-      dueDate: metrics.dueDate,
-      updatedAt: Date.now()
-    };
-    db.sources.push(src);
-  } else {
-    src.statementDue = metrics.amount;
-    src.currentMonthDue = metrics.amount;
-    if (metrics.totalLimit > 0) src.totalLimit = metrics.totalLimit;
-    if (metrics.availableLimit > 0) src.availableLimit = metrics.availableLimit;
-    if (metrics.dueDate) src.dueDate = metrics.dueDate;
-    src.updatedAt = Date.now();
-  }
-}
-
-/**
  * Create a pending expense bill for the month if not existing
  */
 function createExpenseBill(db, memberId, sourceName, metrics) {
@@ -678,53 +649,7 @@ function createExpenseBill(db, memberId, sourceName, metrics) {
 
 /**
  * ----------------------------------------------------------------------------
- * 5. MacroDroid Webhook Handler (Android Push Notifications)
- * ----------------------------------------------------------------------------
- */
-function handleMacroDroidWebhook(params) {
-  const db = loadDatabase();
-  const memberId = params.memberId || params.payerId || '1776934121366';
-  let sourceName = params.source || params.bank || '';
-  let rawAmount = params.amount !== undefined ? String(params.amount) : '';
-  let amount = 0;
-
-  // 1. Clean source title if empty or MacroDroid token
-  if (!sourceName || sourceName === '[not_title]' || sourceName.trim() === '') {
-    sourceName = 'แจ้งเตือนทดสอบ MacroDroid';
-  }
-
-  // 2. Extract amount from Thai bank notification or handle manual test action
-  if (!rawAmount || rawAmount === '[not_text]' || rawAmount.trim() === '') {
-    amount = 100; // ค่าทดสอบระบบเริ่มต้น เมื่อผู้ใช้กด "ทดสอบการกระทำ" ใน MacroDroid
-  } else {
-    // Regex extract number from Thai text (e.g., "ชำระ 1,450.00 บาท", "THB 250", "100")
-    const match = rawAmount.match(/([0-9]{1,3}(?:,[0-9]{3})*(\.[0-9]{1,2})?|[0-9]+(\.[0-9]{1,2})?)/);
-    if (match) {
-      amount = parseFloat(match[0].replace(/,/g, ''));
-    }
-  }
-
-  if (amount <= 0) amount = 100;
-
-  updateMemberCreditSource(db, memberId, sourceName, 'credit_line', {
-    amount: amount,
-    dueDate: '',
-    month: Utilities.formatDate(new Date(), 'GMT+7', 'yyyy-MM')
-  });
-
-  saveDatabase(db);
-  return createJsonResponse({ 
-    success: true, 
-    updated: sourceName, 
-    amount: amount,
-    memberId: memberId,
-    mode: (rawAmount === '[not_text]' || !rawAmount) ? 'test_mode' : 'live_mode'
-  });
-}
-
-/**
- * ----------------------------------------------------------------------------
- * 6. Utilities & Automated Trigger Setup
+ * 5. Utilities & Automated Trigger Setup
  * ----------------------------------------------------------------------------
  */
 function getOrCreateLabel(name) {
